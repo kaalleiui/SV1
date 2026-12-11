@@ -1,0 +1,6 @@
+{
+  "name": "Penicillin 1928 — 3D Shorts Studio",
+  "description": "Vertical 9:16 3D cartoon animation with 2.5D bean-head stickman characters, cel shaders, bloom post-processing, and mathematical camera choreography telling the 1928 discovery of Penicillin.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

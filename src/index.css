@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Bricolage Grotesque', system-ui, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #0b0d12;
+    color: #f4f4f5;
+    overflow: hidden;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Word-by-word black & white outline caption matching RicksClips3000 vertical style */
+.short-subtitle-word {
+  font-family: 'Bricolage Grotesque', 'Plus Jakarta Sans', sans-serif;
+  font-weight: 800;
+  color: #ffffff;
+  -webkit-text-stroke: 7px #09090b;
+  paint-order: stroke fill;
+  text-shadow:
+    0 3px 0 #09090b,
+    0 6px 14px rgba(0, 0, 0, 0.72);
+  letter-spacing: -0.015em;
+  line-height: 1.08;
+}
+
+@keyframes subtitlePop {
+  0% {
+    transform: translateY(4px) scale(0.86);
+    opacity: 0.75;
+  }
+  60% {
+    transform: translateY(-1px) scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-subtitle-pop {
+  animation: subtitlePop 110ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}

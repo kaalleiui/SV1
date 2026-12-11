@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Verlet Anime Hair Studio v2</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #131722;
+      font-family: 'Inter', sans-serif;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    kbd {
+      font-family: 'Inter', sans-serif;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #fcd34d;
+    }
+
+    input[type="range"].sculpt-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      background: #1e293b;
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"].sculpt-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #f6d21b;
+      border: 2px solid #0f172a;
+      cursor: pointer;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.55);
+      transition: transform 0.1s ease, background-color 0.15s ease;
+    }
+    input[type="range"].sculpt-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+      background: #fde047;
+    }
+    input[type="range"].sculpt-slider::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #f6d21b;
+      border: 2px solid #0f172a;
+      cursor: pointer;
+    }
+
+    .sculpt-scroll::-webkit-scrollbar { width: 5px; }
+    .sculpt-scroll::-webkit-scrollbar-track { background: transparent; }
+    .sculpt-scroll::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 999px; }
+    .sculpt-scroll::-webkit-scrollbar-thumb:hover { background: rgba(246, 210, 27, 0.55); }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://esm.sh/three@0.160.0",
+        "three/addons/": "https://esm.sh/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body class="text-slate-100">
+
+  <!-- Fullscreen 3D Viewport -->
+  <div id="canvas-container"></div>
+
+  <!-- Top Header & Controls -->
+  <header class="fixed top-0 left-0 right-0 z-20 pointer-events-none px-4 py-3 sm:px-6 sm:py-4 flex flex-wrap items-start justify-between gap-2 bg-gradient-to-b from-slate-950/85 via-slate-950/25 to-transparent">
+    <div>
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="px-2.5 py-0.5 rounded-md bg-amber-400/20 border border-amber-400/40 text-amber-300 text-[10px] font-extrabold tracking-wider uppercase">
+          V2 · VERLET CHAIN · SOLID TAIL CORE · 11 STYLES
+        </span>
+        <span id="preset-subtitle" class="text-xs text-slate-400">Off-Center Part + Outward-Wound Bell Shell + S-Curve Curtains</span>
+      </div>
+      <h1 id="preset-title" class="text-lg sm:text-xl font-extrabold tracking-tight text-white mt-1 drop-shadow">
+        Asymmetrical S-Curve Bob
+      </h1>
+      <p class="text-xs text-slate-300/80 max-w-xl hidden sm:block">
+        Drag to orbit · Scroll to zoom · <kbd>Space</kbd> Head Whip · <kbd>H</kbd> Hop · <kbd>T</kbd> Turntable
+      </p>
+    </div>
+
+    <div class="pointer-events-auto flex items-center gap-2 self-start">
+      <button id="btn-toggle-panel" class="px-3 py-2 rounded-xl text-xs font-bold bg-slate-900/95 hover:bg-slate-800 text-amber-300 border border-amber-400/40 shadow-lg backdrop-blur-md flex items-center gap-1.5 transition">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+        </svg>
+        <span id="panel-toggle-label">Hide Inspector</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Collapsible Right-Hand Inspector / Tweaker Drawer -->
+  <aside id="sculpt-drawer" class="fixed top-16 sm:top-[76px] right-3 sm:right-4 bottom-[250px] w-[285px] sm:w-[310px] z-30 pointer-events-auto transition-all duration-200 ease-out flex flex-col rounded-2xl bg-slate-900/92 border border-slate-700/85 shadow-2xl backdrop-blur-xl overflow-hidden">
+    <div class="p-3 border-b border-slate-800 bg-slate-950/60 flex items-center justify-between shrink-0">
+      <span id="drawer-header-title" class="text-[11px] font-extrabold uppercase tracking-wider text-amber-300">
+        Hair Tweaker Inspector
+      </span>
+      <button id="btn-reset-params" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-bold border border-slate-700 transition">
+        Reset
+      </button>
+    </div>
+
+    <div id="drawer-sliders-body" class="flex-1 overflow-y-auto sculpt-scroll p-3 space-y-2.5 text-xs">
+      <!-- Live sliders populated dynamically -->
+    </div>
+  </aside>
+
+  <!-- Bottom Control Dock -->
+  <div class="fixed bottom-3 left-3 right-3 sm:left-4 z-20 sm:max-w-[calc(100vw-345px)] pointer-events-auto">
+    <div class="rounded-2xl bg-slate-900/92 border border-slate-700/85 shadow-2xl backdrop-blur-xl p-2.5 sm:p-3 space-y-2">
+
+      <!-- Row 1: Hairstyle library -->
+      <div class="flex items-start gap-1.5 pb-2 border-b border-slate-800">
+        <span class="text-[10px] font-extrabold uppercase tracking-wider text-amber-300 shrink-0 mt-1.5">Hairstyle</span>
+        <div id="style-row" class="flex flex-wrap items-center gap-1.5"></div>
+      </div>
+
+      <!-- Row 2: Physics Actions & Camera Angle Presets -->
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-slate-800">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 shrink-0">Physics</span>
+          <button id="btn-whip" class="px-2.5 py-1 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-bold text-xs shadow transition shrink-0">
+            ↻ Head Whip
+          </button>
+          <button id="btn-hop" class="px-2.5 py-1 rounded-xl bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-slate-950 font-bold text-xs shadow transition shrink-0">
+            ↑ Hop
+          </button>
+          <button id="btn-wind" class="px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs border border-slate-700 transition shrink-0">
+            Wind: Off
+          </button>
+          <button id="btn-slowmo" class="px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs border border-slate-700 transition shrink-0">
+            Slow-Mo: Off
+          </button>
+          <button id="btn-physics-toggle" class="px-2.5 py-1 rounded-xl bg-sky-400 text-slate-950 font-bold text-xs shadow transition shrink-0">
+            Physics: On
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-0.5 shrink-0">View</span>
+          <button data-yaw="0.0" data-pitch="0.04" class="angle-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 transition shrink-0">Front</button>
+          <button data-yaw="0.62" data-pitch="0.08" class="angle-btn px-2 py-1 rounded-lg text-[11px] font-bold bg-amber-400 text-slate-950 shadow transition shrink-0">3/4 Right</button>
+          <button data-yaw="1.57" data-pitch="0.05" class="angle-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 transition shrink-0">Side Profile</button>
+          <button data-yaw="2.45" data-pitch="0.08" class="angle-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 transition shrink-0">3/4 Back</button>
+          <button data-yaw="3.14" data-pitch="0.06" class="angle-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 transition shrink-0">Back View</button>
+          <button id="btn-turntable" class="px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 border border-slate-700 transition shrink-0">↺ Turntable</button>
+        </div>
+      </div>
+
+      <!-- Row 3: Hair Color Swatches -->
+      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 shrink-0 mr-0.5">Color</span>
+        <button data-color="golden" class="color-btn px-2.5 py-1 rounded-xl text-[11px] font-bold bg-white text-slate-950 shadow flex items-center gap-1.5 shrink-0 transition">
+          <span class="w-2.5 h-2.5 rounded-full bg-[#F6D21B] border border-slate-500"></span> Golden Blonde
+        </button>
+        <button data-color="cream" class="color-btn px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 flex items-center gap-1.5 shrink-0 transition">
+          <span class="w-2.5 h-2.5 rounded-full bg-[#F4DFB6] border border-slate-400"></span> Cream Blonde
+        </button>
+        <button data-color="chestnut" class="color-btn px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 flex items-center gap-1.5 shrink-0 transition">
+          <span class="w-2.5 h-2.5 rounded-full bg-[#7A4428] border border-amber-200/40"></span> Chestnut Brown
+        </button>
+        <button data-color="black" class="color-btn px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 flex items-center gap-1.5 shrink-0 transition">
+          <span class="w-2.5 h-2.5 rounded-full bg-[#282A36] border border-slate-500"></span> Jet Black
+        </button>
+        <button data-color="silver" class="color-btn px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 flex items-center gap-1.5 shrink-0 transition">
+          <span class="w-2.5 h-2.5 rounded-full bg-[#EEF2F7] border border-slate-400"></span> Silver White
+        </button>
+        <button data-color="pink" class="color-btn px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 flex items-center gap-1.5 shrink-0 transition">
+          <span class="w-2.5 h-2.5 rounded-full bg-[#F48FB1] border border-rose-300"></span> Sakura Pink
+        </button>
+        <button data-color="teal" class="color-btn px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 flex items-center gap-1.5 shrink-0 transition">
+          <span class="w-2.5 h-2.5 rounded-full bg-[#3EC6C0] border border-slate-400"></span> Aqua Teal
+        </button>
+        <button data-color="red" class="color-btn px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 flex items-center gap-1.5 shrink-0 transition">
+          <span class="w-2.5 h-2.5 rounded-full bg-[#E0453A] border border-rose-300"></span> Crimson Red
+        </button>
+      </div>
+
+    </div>
+  </div>
+

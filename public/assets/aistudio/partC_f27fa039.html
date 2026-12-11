@@ -1,0 +1,1016 @@
+
+    // ========================================================================
+    // 16. MULTI-SPINE VERLET CAGE (segment-accurate: hair bends along a chain
+    //     instead of sliding sideways as one rigid block)
+    // ========================================================================
+    class HairVerletCage {
+      constructor(geometry, headRadius, spineDefs, mob, flex = 1.0) {
+        this.geometry = geometry;
+        this.R = headRadius;
+        this.mobMode = mob[0];
+        this.mobStart = mob[1] * headRadius;
+        this.mobRange = mob[2] * headRadius;
+        this.flex = flex;
+
+        const posAttr = geometry.attributes.position;
+        this.vertCount = posAttr.count;
+        this.restPositions = new Float32Array(posAttr.array);
+
+        this.nodeCount = 0;
+        this.spines = spineDefs.map((def) => {
+          const nodes = def.pts.map((p, idx) => ({
+            restLocal: p.clone(),
+            pos: p.clone(),
+            prev: p.clone(),
+            stiffness: def.stiff[idx]
+          }));
+          const restLengths = [];
+          for (let i = 0; i < nodes.length - 1; i++) {
+            restLengths.push(nodes[i].restLocal.distanceTo(nodes[i + 1].restLocal));
+          }
+          const offset = this.nodeCount;
+          this.nodeCount += nodes.length;
+          return { nodes, restLengths, offset };
+        });
+        this.nodeDelta = new Float32Array(this.nodeCount * 3);
+
+        // Skinning: each vertex follows the nearest point on its closest spines
+        const K = Math.min(3, this.spines.length);
+        this.K = K;
+        const n = this.vertCount;
+        this.infSpine = new Int16Array(n * K);
+        this.infSeg = new Int8Array(n * K);
+        this.infU = new Float32Array(n * K);
+        this.infW = new Float32Array(n * K);
+
+        const v = new THREE.Vector3(), ab = new THREE.Vector3(), ap = new THREE.Vector3();
+        const cand = [];
+        for (let i = 0; i < n; i++) {
+          v.fromArray(this.restPositions, i * 3);
+          cand.length = 0;
+          for (let s = 0; s < this.spines.length; s++) {
+            const nodes = this.spines[s].nodes;
+            let best = Infinity, bestSeg = 0, bestU = 0;
+            for (let k = 0; k < nodes.length - 1; k++) {
+              ab.subVectors(nodes[k + 1].restLocal, nodes[k].restLocal);
+              ap.subVectors(v, nodes[k].restLocal);
+              const u = THREE.MathUtils.clamp(ap.dot(ab) / Math.max(1e-9, ab.lengthSq()), 0, 1);
+              const d = ap.distanceToSquared(ab.multiplyScalar(u));
+              if (d < best) { best = d; bestSeg = k; bestU = u; }
+            }
+            cand.push([best, s, bestSeg, bestU]);
+          }
+          cand.sort((a, b) => a[0] - b[0]);
+          let sumW = 0;
+          for (let k = 0; k < K; k++) {
+            const c = cand[k];
+            const w = 1.0 / (Math.pow(c[0], 1.1) + 0.04);
+            this.infSpine[i * K + k] = c[1];
+            this.infSeg[i * K + k] = c[2];
+            this.infU[i * K + k] = c[3];
+            this.infW[i * K + k] = w;
+            sumW += w;
+          }
+          for (let k = 0; k < K; k++) this.infW[i * K + k] /= sumW;
+        }
+      }
+
+      resetToRest(headMatrix) {
+        for (const spine of this.spines) {
+          for (const n of spine.nodes) {
+            n.pos.copy(n.restLocal).applyMatrix4(headMatrix);
+            n.prev.copy(n.pos);
+          }
+        }
+        this.geometry.attributes.position.array.set(this.restPositions);
+        this.geometry.attributes.position.needsUpdate = true;
+        this.geometry.computeVertexNormals();
+      }
+
+      update(dt, headMatrix, headMatrixInverse, gravity = new THREE.Vector3(0, -8.5, 0), wind = new THREE.Vector3()) {
+        const clampedDt = Math.min(dt, 0.033);
+        const substeps = 2;
+        const h = clampedDt / substeps;
+        const targetW = new THREE.Vector3();
+        const diff = new THREE.Vector3();
+        const localP = new THREE.Vector3();
+        const flex = this.flex;
+
+        for (let step = 0; step < substeps; step++) {
+          for (const spine of this.spines) {
+            const nodes = spine.nodes;
+            for (let i = 0; i < nodes.length; i++) {
+              const n = nodes[i];
+              targetW.copy(n.restLocal).applyMatrix4(headMatrix);
+              if (i === 0) {
+                n.pos.copy(targetW);
+                n.prev.copy(targetW);
+                continue;
+              }
+              const vx = (n.pos.x - n.prev.x) * 0.89;
+              const vy = (n.pos.y - n.prev.y) * 0.89;
+              const vz = (n.pos.z - n.prev.z) * 0.89;
+              n.prev.copy(n.pos);
+              n.pos.x += vx + (gravity.x + wind.x) * h * h;
+              n.pos.y += vy + (gravity.y + wind.y) * h * h;
+              n.pos.z += vz + (gravity.z + wind.z) * h * h;
+
+              const stiff = THREE.MathUtils.clamp(1 - (1 - n.stiffness) * flex, 0.02, 1);
+              const pull = 1.0 - Math.pow(1.0 - stiff, h * 30.0);
+              n.pos.lerp(targetW, pull);
+            }
+
+            for (let pass = 0; pass < 2; pass++) {
+              for (let i = 0; i < nodes.length - 1; i++) {
+                const a = nodes[i];
+                const b = nodes[i + 1];
+                const restL = spine.restLengths[i];
+                diff.subVectors(b.pos, a.pos);
+                const d = diff.length();
+                if (d > 1e-6) {
+                  const err = (d - restL) / d;
+                  if (i === 0) {
+                    b.pos.addScaledVector(diff, -err);
+                  } else {
+                    a.pos.addScaledVector(diff, err * 0.25);
+                    b.pos.addScaledVector(diff, -err * 0.75);
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        // Node displacement per spine, in head-local space
+        for (const spine of this.spines) {
+          for (let k = 0; k < spine.nodes.length; k++) {
+            localP.copy(spine.nodes[k].pos).applyMatrix4(headMatrixInverse).sub(spine.nodes[k].restLocal);
+            const o = (spine.offset + k) * 3;
+            this.nodeDelta[o] = localP.x;
+            this.nodeDelta[o + 1] = localP.y;
+            this.nodeDelta[o + 2] = localP.z;
+          }
+        }
+
+        const posArr = this.geometry.attributes.position.array;
+        const minSkullR = this.R * 1.015;
+        const minSkullSq = minSkullR * minSkullR;
+        const K = this.K;
+        const delta = this.nodeDelta;
+        const skirt = this.mobMode === 'skirt';
+        const skirtTop = this.R * 1.05;
+
+        for (let i = 0; i < this.vertCount; i++) {
+          const idx3 = i * 3;
+          const rx = this.restPositions[idx3];
+          const ry = this.restPositions[idx3 + 1];
+          const rz = this.restPositions[idx3 + 2];
+
+          let mobility;
+          if (skirt) {
+            mobility = THREE.MathUtils.clamp((skirtTop - ry) / this.mobRange, 0.0, 1.0);
+          } else {
+            const dist = Math.sqrt(rx * rx + ry * ry + rz * rz);
+            mobility = THREE.MathUtils.clamp((dist - this.mobStart) / this.mobRange, 0.0, 1.0);
+          }
+          const mobWeight = mobility * mobility;
+
+          let dx = 0, dy = 0, dz = 0;
+          if (mobWeight > 0.0001) {
+            for (let k = 0; k < K; k++) {
+              const c = i * K + k;
+              const w = this.infW[c];
+              const sp = this.spines[this.infSpine[c]];
+              const o0 = (sp.offset + this.infSeg[c]) * 3;
+              const o1 = o0 + 3;
+              const u = this.infU[c];
+              dx += (delta[o0] + (delta[o1] - delta[o0]) * u) * w;
+              dy += (delta[o0 + 1] + (delta[o1 + 1] - delta[o0 + 1]) * u) * w;
+              dz += (delta[o0 + 2] + (delta[o1 + 2] - delta[o0 + 2]) * u) * w;
+            }
+          }
+
+          let nx = rx + dx * mobWeight;
+          let ny = ry + dy * mobWeight;
+          let nz = rz + dz * mobWeight;
+
+          const distSq = nx * nx + ny * ny + nz * nz;
+          if (distSq < minSkullSq && distSq > 1e-6) {
+            const scale = minSkullR / Math.sqrt(distSq);
+            nx *= scale;
+            ny *= scale;
+            nz *= scale;
+          }
+
+          posArr[idx3] = nx;
+          posArr[idx3 + 1] = ny;
+          posArr[idx3 + 2] = nz;
+        }
+
+        this.geometry.attributes.position.needsUpdate = true;
+        this.geometry.computeVertexNormals();
+      }
+    }
+
+    // ========================================================================
+    // 17. THREE.JS SCENE, CAMERA, ORBIT CONTROLS, STICKMAN BODY & HEAD
+    // ========================================================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x131722);
+    scene.fog = new THREE.FogExp2(0x131722, 0.018);
+
+    const camera = new THREE.PerspectiveCamera(35, window.innerWidth / window.innerHeight, 0.1, 100);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.target.set(0, -0.3, -0.3);
+    controls.minDistance = 2.2;
+    controls.maxDistance = 14;
+    controls.maxPolarAngle = Math.PI * 0.62;
+    controls.autoRotateSpeed = 1.1;
+
+    const gridHelper = new THREE.GridHelper(30, 40, 0x2d3748, 0x1d2432);
+    gridHelper.position.y = -5.05;
+    scene.add(gridHelper);
+
+    const shadowDisc = new THREE.Mesh(
+      new THREE.RingGeometry(0.0, 1.35, 48),
+      new THREE.MeshBasicMaterial({ color: 0x0b0e15, side: THREE.DoubleSide })
+    );
+    shadowDisc.rotation.x = -Math.PI / 2;
+    shadowDisc.position.y = -5.04;
+    scene.add(shadowDisc);
+
+    function attachSimpleOutline(mesh, thickness = 0.022, color = 0x1c1a1f) {
+      const outMat = new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        uniforms: {
+          uColor: { value: new THREE.Color(color) },
+          uThick: { value: thickness }
+        },
+        vertexShader: /* glsl */`
+          uniform float uThick;
+          void main() {
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position + normal * uThick, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */`
+          uniform vec3 uColor;
+          void main() { gl_FragColor = vec4(uColor, 1.0); }
+        `
+      });
+      const outMesh = new THREE.Mesh(mesh.geometry, outMat);
+      outMesh.renderOrder = -1;
+      mesh.add(outMesh);
+      return outMesh;
+    }
+
+    const HEAD_RADIUS = 1.0;
+
+    const characterRoot = new THREE.Group();
+    scene.add(characterRoot);
+
+    // --- Simple stickman body so long hair has something to hang past ---
+    const skinMat = new THREE.MeshBasicMaterial({ color: 0xfdf9f4 });
+    const inkMat = new THREE.MeshBasicMaterial({ color: 0x1c1a1f });
+    const UP = new THREE.Vector3(0, 1, 0);
+
+    const neckMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 0.44, 28), skinMat);
+    neckMesh.position.set(0, -1.0, -0.05);
+    attachSimpleOutline(neckMesh, 0.022);
+    characterRoot.add(neckMesh);
+
+    function addStick(a, b, radius = 0.06) {
+      const dir = new THREE.Vector3().subVectors(b, a);
+      const len = dir.length();
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len, 10), inkMat);
+      mesh.position.copy(a).addScaledVector(dir, 0.5);
+      mesh.quaternion.setFromUnitVectors(UP, dir.normalize());
+      characterRoot.add(mesh);
+    }
+    function addJoint(p, radius = 0.078) {
+      const j = new THREE.Mesh(new THREE.SphereGeometry(radius, 14, 10), inkMat);
+      j.position.copy(p);
+      characterRoot.add(j);
+    }
+    const V = (x, y, z) => new THREE.Vector3(x, y, z);
+    const neckBase = V(0, -1.2, -0.05), hip = V(0, -3.05, -0.05);
+    const shoulderL = V(-0.66, -1.44, -0.05), shoulderR = V(0.66, -1.44, -0.05);
+    const elbowL = V(-0.98, -2.18, -0.02), elbowR = V(0.98, -2.18, -0.02);
+    const handL = V(-0.86, -2.95, 0.05), handR = V(0.86, -2.95, 0.05);
+    const kneeL = V(-0.20, -4.05, -0.03), kneeR = V(0.20, -4.05, -0.03);
+    const footL = V(-0.26, -5.02, 0.10), footR = V(0.26, -5.02, 0.10);
+    addStick(neckBase, shoulderL); addStick(neckBase, shoulderR);
+    addStick(shoulderL, elbowL); addStick(elbowL, handL);
+    addStick(shoulderR, elbowR); addStick(elbowR, handR);
+    addStick(neckBase, hip);
+    addStick(hip, kneeL); addStick(kneeL, footL);
+    addStick(hip, kneeR); addStick(kneeR, footR);
+    [shoulderL, shoulderR, elbowL, elbowR, handL, handR, hip, kneeL, kneeR].forEach((p) => addJoint(p));
+
+    const headPivot = new THREE.Group();
+    headPivot.position.set(0, -0.78, 0);
+    characterRoot.add(headPivot);
+
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 0.88, 0);
+    headPivot.add(headGroup);
+
+    const skullMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(HEAD_RADIUS, 56, 42),
+      new THREE.MeshBasicMaterial({ color: 0xfdf9f4 })
+    );
+    attachSimpleOutline(skullMesh, 0.026);
+    headGroup.add(skullMesh);
+
+    const earMat = new THREE.MeshBasicMaterial({ color: 0xf3e7db });
+    [-1, 1].forEach((side) => {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.145, 18, 14), earMat);
+      ear.scale.set(0.45, 1.15, 0.72);
+      ear.position.set(side * (HEAD_RADIUS - 0.02), -0.05, -0.05);
+      attachSimpleOutline(ear, 0.020);
+      headGroup.add(ear);
+    });
+
+    [-1, 1].forEach((side) => {
+      const eyeGroup = new THREE.Group();
+      const yaw = side * 0.30;
+      const pitch = -0.04;
+      eyeGroup.position.set(
+        Math.sin(yaw) * Math.cos(pitch) * (HEAD_RADIUS + 0.008),
+        Math.sin(pitch) * (HEAD_RADIUS + 0.008),
+        Math.cos(yaw) * Math.cos(pitch) * (HEAD_RADIUS + 0.008)
+      );
+      eyeGroup.rotation.y = yaw;
+      eyeGroup.rotation.x = -pitch;
+
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.066, 18, 14), inkMat);
+      eye.scale.set(1.0, 1.15, 0.25);
+      eyeGroup.add(eye);
+
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.036, 0.03), inkMat);
+      brow.position.set(-side * 0.015, 0.145, 0.012);
+      brow.rotation.z = -side * 0.22;
+      eyeGroup.add(brow);
+
+      headGroup.add(eyeGroup);
+    });
+
+    const mouthPts = [
+      new THREE.Vector3(-0.17, -0.29, HEAD_RADIUS * 0.96),
+      new THREE.Vector3(-0.02, -0.33, HEAD_RADIUS * 0.965),
+      new THREE.Vector3( 0.13, -0.31, HEAD_RADIUS * 0.965),
+      new THREE.Vector3( 0.22, -0.26, HEAD_RADIUS * 0.955)
+    ].map((v) => v.normalize().multiplyScalar(HEAD_RADIUS + 0.01));
+    headGroup.add(
+      new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(mouthPts), 16, 0.017, 8, false),
+        inkMat
+      )
+    );
+
+    // ========================================================================
+    // 18. COLOR SWATCHES & CEL MATERIALS
+    // ========================================================================
+    const COLOR_PRESETS = {
+      golden:   { base: '#F6D21B', shadow: '#D9A400', tie: '#d9383a' },
+      cream:    { base: '#F4DFB6', shadow: '#C8A97E', tie: '#3b82f6' },
+      chestnut: { base: '#7A4428', shadow: '#4E2916', tie: '#f59e0b' },
+      black:    { base: '#282A36', shadow: '#14151C', tie: '#f6d21b' },
+      silver:   { base: '#EEF2F7', shadow: '#B8C2D1', tie: '#6366f1' },
+      pink:     { base: '#F48FB1', shadow: '#C25E82', tie: '#f8fafc' },
+      teal:     { base: '#3EC6C0', shadow: '#1E8C88', tie: '#ff7a59' },
+      red:      { base: '#E0453A', shadow: '#A3261F', tie: '#1c1a1f' }
+    };
+
+    const { hairMat, outlineMat } = createAnimeHairMaterials(
+      COLOR_PRESETS.golden.base,
+      COLOR_PRESETS.golden.shadow,
+      '#1c1a1f'
+    );
+    const tieMat = new THREE.MeshBasicMaterial({ color: COLOR_PRESETS.golden.tie });
+
+    // ========================================================================
+    // 19. HAIRSTYLE LIBRARY, SLIDER DEFINITIONS & REBUILD PIPELINE
+    // ========================================================================
+    const SLIDER_DEFS = {
+      density:      { label: 'Count / Density',    min: 0.50, max: 1.50, step: 0.05 },
+      sweepGravity: { label: 'Sweep / Gravity',    min: 0.40, max: 1.60, step: 0.04 },
+      curl:         { label: 'Curl / Curtain',     min: 0.10, max: 1.75, step: 0.05 },
+      tipFlick:     { label: 'Tip Flick',          min: 0.00, max: 1.20, step: 0.04 },
+      bangLength:   { label: 'Bangs Length',       min: 0.35, max: 1.25, step: 0.03 },
+      bangHug:      { label: 'Bangs Forehead Hug', min: 0.25, max: 1.00, step: 0.03 },
+      outlineThick: { label: 'Outline Thickness',  min: 0.00, max: 0.045, step: 0.001, shaderOnly: true },
+      tailLength:   { label: 'Tail Length',        min: 0.60, max: 1.50, step: 0.02 },
+      tailVolume:   { label: 'Tail Volume',        min: 0.40, max: 1.80, step: 0.05 },
+      tailDroop:    { label: 'Tail Droop',         min: 0.40, max: 1.60, step: 0.04 },
+      clumpCount:   { label: 'Tail Clumps',        min: 3,    max: 12,   step: 1 },
+      hairLength:   { label: 'Hair Length',        min: 0.60, max: 1.60, step: 0.02 },
+      flex:         { label: 'Swing (Floppiness)', min: 0.25, max: 2.50, step: 0.05 }
+    };
+
+    const TAIL_SLIDERS = ['density', 'tailLength', 'tailVolume', 'tailDroop', 'clumpCount', 'flex', 'bangLength', 'bangHug', 'outlineThick'];
+
+    const STYLES = {
+      bob: {
+        name: 'S-Curve Bob', title: 'Asymmetrical S-Curve Bob',
+        subtitle: 'Off-Center Part + Outward-Wound Bell Shell + S-Curve Curtains',
+        view: [0.62, 0.08], dist: 5.6, ty: -0.3, mob: ['skirt', 0, 1.85],
+        sliders: ['sweepGravity', 'curl', 'bangLength', 'bangHug', 'outlineThick']
+      },
+      spiky: {
+        name: 'Spiky Anime', title: 'Spiky Anime',
+        subtitle: 'Golden-Angle Flow-Field Blades + Forehead-Hugging Fringe',
+        view: [0.62, 0.08], dist: 5.8, ty: -0.2, mob: ['radial', 1.04, 0.75],
+        sliders: ['density', 'sweepGravity', 'curl', 'tipFlick', 'bangLength', 'bangHug', 'outlineThick']
+      },
+      messy: {
+        name: 'Messy Tousled', title: 'Messy Tousled',
+        subtitle: 'Multi-Directional Curly Blades + Layered Choppy Forehead Bangs',
+        view: [0.62, 0.08], dist: 5.6, ty: -0.25, mob: ['radial', 1.04, 0.75],
+        sliders: ['density', 'sweepGravity', 'curl', 'tipFlick', 'bangLength', 'bangHug', 'outlineThick']
+      },
+      pixie: {
+        name: 'Pixie + Ahoge', title: 'Short Pixie + Ahoge',
+        subtitle: 'Close-Cropped Flow Blades + One Springy Cowlick',
+        view: [0.62, 0.12], dist: 5.2, ty: 0.0, mob: ['radial', 1.03, 0.45],
+        sliders: ['density', 'curl', 'tipFlick', 'bangLength', 'bangHug', 'flex', 'outlineThick']
+      },
+      hime: {
+        name: 'Hime Long', title: 'Hime Cut (Long)',
+        subtitle: 'Blunt Bangs + Straight Cheek Locks + Draped Solid Back Sheet',
+        view: [0.62, 0.06], dist: 8.4, ty: -0.75, mob: ['skirt', 0, 2.6],
+        sliders: ['hairLength', 'sweepGravity', 'bangLength', 'bangHug', 'flex', 'outlineThick']
+      },
+      ponytail: {
+        name: 'High Ponytail', title: 'High Ponytail',
+        subtitle: 'Gathered Skull Clumps + Solid Teardrop Tail (Core + Wrapped Clumps)',
+        view: [2.35, 0.10], dist: 5.8, ty: -0.35, mob: ['radial', 1.08, 0.5],
+        sliders: TAIL_SLIDERS
+      },
+      sidepony: {
+        name: 'Side Pony', title: 'Side Ponytail',
+        subtitle: 'Hair Swept to One Side + Solid Hanging Tail',
+        view: [0.9, 0.08], dist: 5.6, ty: -0.3, mob: ['radial', 1.08, 0.5],
+        sliders: TAIL_SLIDERS
+      },
+      twintails: {
+        name: 'Twin-Tails', title: 'Twin-Tails',
+        subtitle: 'Parted Fringe + Two Independent Solid Tails with Scrunchies & Bows',
+        view: [2.5, 0.08], dist: 5.8, ty: -0.3, mob: ['radial', 1.08, 0.5],
+        sliders: [...TAIL_SLIDERS.slice(0, 5), 'curl', ...TAIL_SLIDERS.slice(5)]
+      },
+      drills: {
+        name: 'Drill Ringlets', title: 'Drill Ringlets',
+        subtitle: 'Spiral Ribbon Wound on a Solid Cone (Ojou-Sama Twintails)',
+        view: [2.3, 0.06], dist: 6.2, ty: -0.4, mob: ['radial', 1.08, 0.5],
+        sliders: ['density', 'tailLength', 'tailVolume', 'flex', 'bangLength', 'bangHug', 'outlineThick']
+      },
+      braid: {
+        name: 'Braid', title: 'Braid',
+        subtitle: 'Nape Gather + Alternating Tilted Plaits + End Tie',
+        view: [2.6, 0.05], dist: 6.6, ty: -0.6, mob: ['radial', 1.08, 0.6],
+        sliders: ['density', 'hairLength', 'tailVolume', 'flex', 'bangLength', 'bangHug', 'outlineThick']
+      },
+      bun: {
+        name: 'Messy Bun', title: 'Messy Bun',
+        subtitle: 'Topknot Sphere Cluster + Loose Wisps + Fringe',
+        view: [2.3, 0.12], dist: 5.4, ty: -0.1, mob: ['radial', 1.06, 0.32],
+        sliders: ['density', 'tailVolume', 'curl', 'flex', 'bangLength', 'bangHug', 'outlineThick']
+      }
+    };
+    const STYLE_ORDER = ['bob', 'spiky', 'messy', 'pixie', 'hime', 'ponytail', 'sidepony', 'twintails', 'drills', 'braid', 'bun'];
+
+    const DEFAULT_PARAMS = {
+      seed: 11,
+      density: 1.0,
+      sweepGravity: 1.0,
+      curl: 0.90,
+      tipFlick: 0.50,
+      bangLength: 0.80,
+      bangHug: 0.74,
+      outlineThick: 0.022,
+      tailLength: 1.0,
+      tailVolume: 1.0,
+      tailDroop: 1.0,
+      clumpCount: 6,
+      hairLength: 1.0,
+      flex: 1.0
+    };
+
+    let activeStyle = 'bob';
+    let params = { ...DEFAULT_PARAMS };
+
+    let hairMesh = null;
+    let outlineMesh = null;
+    let tieMeshes = [];
+    let hairCage = null;
+
+    // Legacy hand-tuned spines for the blade/bob families
+    function legacySpines(style, R) {
+      const P = (list, stiff) => ({ pts: list.map((p) => new THREE.Vector3(p[0] * R, p[1] * R, p[2] * R)), stiff });
+      if (style === 'bob') {
+        return [
+          P([[-0.15, 1.02, 0.05], [0.00, 1.12, -0.35], [0.00, 0.90, -0.85]], [0.95, 0.55, 0.25]),
+          P([[0, 0.55, -0.95], [0, -0.15, -1.08], [0, -0.82, -0.98]], [0.85, 0.35, 0.14]),
+          P([[0.45, 0.75, 0.72], [0.88, 0.10, 0.62], [0.98, -0.72, 0.42]], [0.82, 0.28, 0.10]),
+          P([[-0.55, 0.65, 0.55], [-0.88, 0.00, 0.42], [-0.76, -0.68, 0.45]], [0.85, 0.32, 0.12]),
+          P([[0, 0.20, -0.70], [0, -0.45, -0.55], [0, -0.90, -0.25]], [0.85, 0.35, 0.14])
+        ];
+      }
+      if (style === 'spiky' || style === 'messy' || style === 'pixie') {
+        return [
+          P([[0, 1.02, 0.10], [0, 1.48, -0.35], [0, 1.72, -0.82]], [0.94, 0.42, 0.16]),
+          P([[0, 0.35, -1.00], [0, -0.25, -1.35], [0, -0.95, -1.45]], [0.90, 0.36, 0.14]),
+          P([[0, 0.92, 0.65], [0, 0.50, 0.98], [0, 0.12, 1.05]], [0.92, 0.44, 0.18]),
+          P([[-0.75, 0.45, 0.10], [-1.35, 0.15, -0.35], [-1.62, -0.32, -0.65]], [0.88, 0.32, 0.13]),
+          P([[0.75, 0.45, 0.10], [1.35, 0.15, -0.35], [1.62, -0.32, -0.65]], [0.88, 0.32, 0.13])
+        ];
+      }
+      // Generic crown + fringe + nape for every tied / long style
+      return [
+        P([[0, 1.02, 0.10], [0, 1.04, -0.45]], [0.96, 0.76]),
+        P([[0, 0.94, 0.55], [0, 0.58, 0.94]], [0.95, 0.48]),
+        P([[0, 0.10, -0.98], [0, -0.55, -0.88]], [0.94, 0.55])
+      ];
+    }
+
+    function buildActiveStyle() {
+      const R = HEAD_RADIUS;
+      const P = params;
+      const fringe = { bangLength: P.bangLength, bangHug: P.bangHug };
+
+      switch (activeStyle) {
+        case 'bob':
+          return {
+            geo: buildAsymmetricalSCurveBob(R, {
+              partX: -0.22 * R,
+              bellFlare: P.sweepGravity,
+              curtainSweep: 0.55 + P.curl * 0.5,
+              bangLength: 0.5 + P.bangLength * 0.62
+            })
+          };
+        case 'spiky':
+          return {
+            geo: buildSpikyAnimeHair(R, {
+              seed: P.seed,
+              count: Math.round(120 * P.density),
+              sweepAmount: 0.90 * P.sweepGravity,
+              gravityAmount: 0.35 * P.sweepGravity,
+              curl: P.curl,
+              tipFlick: P.tipFlick,
+              ...fringe
+            })
+          };
+        case 'messy':
+          return {
+            geo: buildMessyTousledHair(R, {
+              seed: P.seed,
+              count: Math.round(135 * P.density),
+              sweepAmount: 0.45 * P.sweepGravity,
+              gravityAmount: 0.65 * P.sweepGravity,
+              curl: P.curl * 1.35,
+              tipFlick: P.tipFlick,
+              ...fringe
+            })
+          };
+        case 'pixie': {
+          const base = buildSpikyAnimeHair(R, {
+            seed: P.seed,
+            count: Math.round(150 * P.density),
+            sweepAmount: 0.5,
+            gravityAmount: 0.5,
+            lenTop: [0.26, 0.40],
+            lenLow: [0.32, 0.52],
+            halfWidth: 0.135,
+            liftTop: 0.42,
+            liftLow: 0.14,
+            curl: 0.35 + P.curl * 0.4,
+            swirlBias: 0.3,
+            tipFlick: P.tipFlick * 0.6,
+            fringe: true,
+            fringeCount: 9,
+            bangLength: P.bangLength * 0.8,
+            bangHug: P.bangHug
+          });
+          const ah = buildAhoge(R);
+          return { geo: mergeGeometries([base, ah.geo], false), spines: ah.spines };
+        }
+        case 'hime':
+          return buildHimeLong(R, { ...fringe, length: 1.9 * P.hairLength, flare: P.sweepGravity });
+        case 'ponytail': {
+          const res = buildPonytail(R, {
+            seed: P.seed, length: 2.3 * P.tailLength, thick: 0.30 * P.tailVolume, droop: 2.6 * P.tailDroop,
+            clumps: P.clumpCount, gather: Math.max(10, Math.round(18 * P.density)),
+            curl: P.curl, tipFlick: P.tipFlick, ...fringe
+          });
+          return { geo: res.hair, ties: res.ties, spines: res.spines };
+        }
+        case 'sidepony': {
+          const res = buildSidePony(R, {
+            seed: P.seed, length: 2.1 * P.tailLength, thick: 0.27 * P.tailVolume, droop: 2.8 * P.tailDroop,
+            clumps: P.clumpCount, gather: Math.max(8, Math.round(14 * P.density)),
+            curl: P.curl, tipFlick: P.tipFlick, ...fringe
+          });
+          return { geo: res.hair, ties: res.ties, spines: res.spines };
+        }
+        case 'twintails': {
+          const res = buildTwinTails(R, {
+            seed: P.seed, length: 2.3 * P.tailLength, thick: 0.22 * P.tailVolume, droop: 2.8 * P.tailDroop,
+            sway: 0.6 * P.curl, clumps: P.clumpCount, gather: Math.max(8, Math.round(13 * P.density)),
+            curl: P.curl, tipFlick: P.tipFlick, ...fringe
+          });
+          return { geo: res.hair, ties: res.ties, spines: res.spines };
+        }
+        case 'drills': {
+          const res = buildDrillTails(R, {
+            seed: P.seed, length: 2.0 * P.tailLength, thick: 0.25 * P.tailVolume, ...fringe
+          });
+          return { geo: res.hair, ties: res.ties, spines: res.spines };
+        }
+        case 'braid': {
+          const res = buildBraid(R, {
+            seed: P.seed, length: 2.0 * P.hairLength, thick: P.tailVolume, ...fringe
+          });
+          return { geo: res.hair, ties: res.ties, spines: res.spines };
+        }
+        case 'bun': {
+          const res = buildMessyBun(R, {
+            seed: P.seed, size: P.tailVolume, wisps: Math.round(8 * P.density),
+            curl: P.curl, ...fringe
+          });
+          return { geo: res.hair, ties: res.ties, spines: res.spines };
+        }
+        default:
+          return { geo: buildAsymmetricalSCurveBob(R, {}) };
+      }
+    }
+
+    function rebuildHair() {
+      if (hairMesh) {
+        headGroup.remove(hairMesh);
+        headGroup.remove(outlineMesh);
+        hairMesh.geometry.dispose();
+        hairMesh = null;
+        outlineMesh = null;
+      }
+      for (const tm of tieMeshes) {
+        headGroup.remove(tm);
+        tm.geometry.dispose();
+      }
+      tieMeshes = [];
+
+      outlineMat.uniforms.uThickness.value = params.outlineThick;
+
+      const res = buildActiveStyle();
+      const geo = res.geo;
+      if (!geo) return;
+
+      for (const tGeo of res.ties || []) {
+        const tm = new THREE.Mesh(tGeo, tieMat);
+        attachSimpleOutline(tm, 0.016);
+        headGroup.add(tm);
+        tieMeshes.push(tm);
+      }
+
+      hairMesh = new THREE.Mesh(geo, hairMat);
+      outlineMesh = new THREE.Mesh(geo, outlineMat);
+      outlineMesh.renderOrder = -1;
+      headGroup.add(hairMesh, outlineMesh);
+
+      headGroup.updateMatrixWorld(true);
+      const spineDefs = [...legacySpines(activeStyle, HEAD_RADIUS), ...(res.spines || [])];
+      hairCage = new HairVerletCage(geo, HEAD_RADIUS, spineDefs, STYLES[activeStyle].mob, params.flex);
+      hairCage.resetToRest(headGroup.matrixWorld);
+    }
+
+    function renderInspectorUI() {
+      const body = document.getElementById('drawer-sliders-body');
+      body.innerHTML = '';
+
+      const groupBox = document.createElement('div');
+      groupBox.className = 'rounded-xl bg-slate-950/60 border border-slate-800/90 p-2.5 space-y-2.5';
+
+      STYLES[activeStyle].sliders.forEach((key) => {
+        const item = SLIDER_DEFS[key];
+        const row = document.createElement('div');
+        row.className = 'space-y-1';
+
+        const top = document.createElement('div');
+        top.className = 'flex items-center justify-between text-[11px]';
+
+        const lbl = document.createElement('label');
+        lbl.className = 'text-slate-300 font-medium';
+        lbl.textContent = item.label;
+
+        const valBadge = document.createElement('span');
+        valBadge.className = 'font-mono text-[11px] font-bold text-amber-300 bg-slate-900 px-1.5 py-0.5 rounded border border-slate-800';
+        const fmt = (v) => item.step < 0.005 ? Number(v).toFixed(3) : item.step < 0.05 ? Number(v).toFixed(2) : Number(v).toFixed(1);
+        valBadge.textContent = fmt(params[key]);
+
+        top.appendChild(lbl);
+        top.appendChild(valBadge);
+
+        const input = document.createElement('input');
+        input.type = 'range';
+        input.className = 'sculpt-slider';
+        input.min = item.min;
+        input.max = item.max;
+        input.step = item.step;
+        input.value = params[key];
+
+        input.addEventListener('input', () => {
+          const v = parseFloat(input.value);
+          params[key] = v;
+          valBadge.textContent = fmt(v);
+
+          if (item.shaderOnly) {
+            outlineMat.uniforms.uThickness.value = v;
+          } else {
+            scheduleRebuild();
+          }
+        });
+
+        row.appendChild(top);
+        row.appendChild(input);
+        groupBox.appendChild(row);
+      });
+
+      const seedRow = document.createElement('div');
+      seedRow.className = 'pt-1.5 border-t border-slate-800/80 flex items-center justify-between';
+
+      const seedText = document.createElement('span');
+      seedText.className = 'text-[11px] text-slate-400 font-medium';
+      seedText.innerHTML = `Flow Seed: <strong id="seed-val-label" class="text-amber-300 font-mono">${params.seed}</strong>`;
+
+      const seedBtn = document.createElement('button');
+      seedBtn.className = 'px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-[11px] shadow transition';
+      seedBtn.textContent = '🎲 Randomize Seed';
+      seedBtn.addEventListener('click', () => {
+        params.seed = Math.floor(Math.random() * 999) + 1;
+        document.getElementById('seed-val-label').textContent = params.seed;
+        rebuildHair();
+      });
+
+      seedRow.appendChild(seedText);
+      seedRow.appendChild(seedBtn);
+      groupBox.appendChild(seedRow);
+
+      body.appendChild(groupBox);
+    }
+
+    let rebuildQueued = false;
+    function scheduleRebuild() {
+      if (rebuildQueued) return;
+      rebuildQueued = true;
+      requestAnimationFrame(() => {
+        rebuildQueued = false;
+        rebuildHair();
+      });
+    }
+
+    const STYLE_BTN_ON = 'style-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-400 text-slate-950 shadow shrink-0 transition';
+    const STYLE_BTN_OFF = 'style-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 shrink-0 transition';
+    const TOGGLE_ON = 'px-2.5 py-1 rounded-xl text-slate-950 font-bold text-xs shadow transition shrink-0 ';
+    const TOGGLE_OFF = 'px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs border border-slate-700 transition shrink-0';
+
+    function setActiveStyle(styleKey, fly = true) {
+      activeStyle = styleKey;
+      const meta = STYLES[styleKey];
+      document.getElementById('preset-title').textContent = meta.title;
+      document.getElementById('preset-subtitle').textContent = meta.subtitle;
+
+      document.querySelectorAll('.style-btn').forEach((btn) => {
+        btn.className = btn.dataset.style === styleKey ? STYLE_BTN_ON : STYLE_BTN_OFF;
+      });
+
+      renderInspectorUI();
+      rebuildHair();
+      if (fly) flyTo(meta.view[0], meta.view[1], meta.dist, meta.ty);
+    }
+
+    // Build the hairstyle button strip
+    const styleRow = document.getElementById('style-row');
+    STYLE_ORDER.forEach((key) => {
+      const btn = document.createElement('button');
+      btn.dataset.style = key;
+      btn.textContent = STYLES[key].name;
+      btn.addEventListener('click', () => setActiveStyle(key));
+      styleRow.appendChild(btn);
+    });
+
+    document.getElementById('btn-reset-params').addEventListener('click', () => {
+      params = { ...DEFAULT_PARAMS };
+      renderInspectorUI();
+      rebuildHair();
+    });
+
+    // Toggle Right-Hand Drawer
+    const sculptDrawer = document.getElementById('sculpt-drawer');
+    const panelToggleLabel = document.getElementById('panel-toggle-label');
+    let drawerOpen = true;
+    document.getElementById('btn-toggle-panel').addEventListener('click', () => {
+      drawerOpen = !drawerOpen;
+      if (drawerOpen) {
+        sculptDrawer.classList.remove('translate-x-[115%]', 'opacity-0', 'pointer-events-none');
+        panelToggleLabel.textContent = 'Hide Inspector';
+      } else {
+        sculptDrawer.classList.add('translate-x-[115%]', 'opacity-0', 'pointer-events-none');
+        panelToggleLabel.textContent = 'Show Inspector';
+      }
+    });
+
+    // Hair Color Swatches
+    const COLOR_BTN_OFF = 'color-btn px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 flex items-center gap-1.5 shrink-0 transition';
+    const COLOR_BTN_ON = 'color-btn px-2.5 py-1 rounded-xl text-[11px] font-bold bg-white text-slate-950 shadow flex items-center gap-1.5 shrink-0 transition';
+    document.querySelectorAll('.color-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pal = COLOR_PRESETS[btn.dataset.color];
+        hairMat.uniforms.uBaseColor.value.set(pal.base);
+        hairMat.uniforms.uShadowColor.value.set(pal.shadow);
+        tieMat.color.set(pal.tie);
+        document.querySelectorAll('.color-btn').forEach((b) => { b.className = COLOR_BTN_OFF; });
+        btn.className = COLOR_BTN_ON;
+      });
+    });
+
+    // ========================================================================
+    // 20. PHYSICS CONTROLS, CAMERA VIEWS, TURNTABLE & KEYBOARD
+    // ========================================================================
+    let whipTimer = 0;
+    let hopTimer = 0;
+    let windOn = false;
+    let physicsEnabled = true;
+    let slowMo = false;
+    let turntableOn = false;
+    let camGoal = null;
+
+    document.getElementById('btn-whip').addEventListener('click', () => { whipTimer = 0.78; });
+    document.getElementById('btn-hop').addEventListener('click', () => { hopTimer = 0.65; });
+
+    const btnWind = document.getElementById('btn-wind');
+    btnWind.addEventListener('click', () => {
+      windOn = !windOn;
+      btnWind.textContent = windOn ? 'Wind: On' : 'Wind: Off';
+      btnWind.className = windOn ? TOGGLE_ON + 'bg-teal-400' : TOGGLE_OFF;
+    });
+
+    const btnSlow = document.getElementById('btn-slowmo');
+    btnSlow.addEventListener('click', () => {
+      slowMo = !slowMo;
+      btnSlow.textContent = slowMo ? 'Slow-Mo: On' : 'Slow-Mo: Off';
+      btnSlow.className = slowMo ? TOGGLE_ON + 'bg-violet-400' : TOGGLE_OFF;
+    });
+
+    const btnPhysicsToggle = document.getElementById('btn-physics-toggle');
+    btnPhysicsToggle.addEventListener('click', () => {
+      physicsEnabled = !physicsEnabled;
+      btnPhysicsToggle.textContent = physicsEnabled ? 'Physics: On' : 'Physics: Off';
+      btnPhysicsToggle.className = physicsEnabled ? TOGGLE_ON + 'bg-sky-400' : TOGGLE_OFF;
+      if (!physicsEnabled && hairCage) {
+        headGroup.updateMatrixWorld(true);
+        hairCage.resetToRest(headGroup.matrixWorld);
+      }
+    });
+
+    const btnTurntable = document.getElementById('btn-turntable');
+    function setTurntable(on) {
+      turntableOn = on;
+      btnTurntable.className = turntableOn
+        ? 'px-2 py-1 rounded-lg text-[11px] font-bold bg-amber-400 text-slate-950 shadow transition shrink-0'
+        : 'px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 border border-slate-700 transition shrink-0';
+    }
+    btnTurntable.addEventListener('click', () => setTurntable(!turntableOn));
+
+    function flyTo(yaw, pitch, dist, targetY, immediate = false) {
+      const aspect = window.innerWidth / window.innerHeight;
+      const d = dist * (aspect < 1.25 ? 1.3 : aspect < 1.6 ? 1.12 : 1.0);
+      const target = new THREE.Vector3(0, targetY, -0.30);
+      const pos = new THREE.Vector3(
+        target.x + Math.sin(yaw) * Math.cos(pitch) * d,
+        target.y + Math.sin(pitch) * d,
+        target.z + Math.cos(yaw) * Math.cos(pitch) * d
+      );
+      if (immediate) {
+        camera.position.copy(pos);
+        controls.target.copy(target);
+        camGoal = null;
+      } else {
+        camGoal = { pos, target };
+      }
+    }
+
+    document.querySelectorAll('.angle-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        flyTo(parseFloat(btn.dataset.yaw), parseFloat(btn.dataset.pitch), camera.position.distanceTo(controls.target), controls.target.y);
+        document.querySelectorAll('.angle-btn').forEach((b) => {
+          b.className = 'angle-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 transition shrink-0';
+        });
+        btn.className = 'angle-btn px-2 py-1 rounded-lg text-[11px] font-bold bg-amber-400 text-slate-950 shadow transition shrink-0';
+      });
+    });
+
+    controls.addEventListener('start', () => {
+      camGoal = null;
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space') { e.preventDefault(); whipTimer = 0.78; }
+      else if (e.code === 'KeyH') { hopTimer = 0.65; }
+      else if (e.code === 'KeyT') { setTurntable(!turntableOn); }
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Boot UI & default style
+    setActiveStyle('bob', false);
+    flyTo(STYLES.bob.view[0], STYLES.bob.view[1], STYLES.bob.dist, STYLES.bob.ty, true);
+
+    // ========================================================================
+    // 21. ANIMATION LOOP
+    // ========================================================================
+    let prevTime = performance.now();
+    const gravityVec = new THREE.Vector3(0, -8.5, 0);
+    const windVec = new THREE.Vector3();
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+
+      const realDt = Math.min((now - prevTime) * 0.001, 0.05);
+      prevTime = now;
+      const dt = realDt * (slowMo ? 0.25 : 1);
+      const t = now * 0.001;
+
+      let whipYaw = 0;
+      let whipRoll = 0;
+      if (whipTimer > 0) {
+        whipTimer = Math.max(0, whipTimer - dt);
+        const p = 1.0 - whipTimer / 0.78;
+        const env = Math.sin(p * Math.PI);
+        whipYaw = Math.sin(p * Math.PI * 3.0) * 0.92 * env;
+        whipRoll = Math.sin(p * Math.PI * 3.0) * 0.22 * env;
+      }
+
+      let hopY = 0;
+      let hopPitch = 0;
+      if (hopTimer > 0) {
+        hopTimer = Math.max(0, hopTimer - dt);
+        const p = 1.0 - hopTimer / 0.65;
+        hopY = Math.sin(p * Math.PI) * 0.65;
+        hopPitch = -Math.sin(p * Math.PI * 2.0) * 0.24;
+      }
+
+      characterRoot.position.y = hopY + Math.sin(t * 2.2) * 0.025;
+      shadowDisc.scale.setScalar(1.0 - hopY * 0.32);
+
+      headPivot.rotation.y = THREE.MathUtils.lerp(headPivot.rotation.y, whipYaw + Math.sin(t * 1.1) * 0.04, 0.22);
+      headPivot.rotation.x = THREE.MathUtils.lerp(headPivot.rotation.x, hopPitch + Math.sin(t * 2.2) * 0.028, 0.22);
+      headPivot.rotation.z = THREE.MathUtils.lerp(headPivot.rotation.z, whipRoll + Math.cos(t * 1.4) * 0.022, 0.22);
+
+      if (camGoal) {
+        camera.position.lerp(camGoal.pos, 0.1);
+        controls.target.lerp(camGoal.target, 0.1);
+        if (camera.position.distanceTo(camGoal.pos) < 0.01) camGoal = null;
+      }
+      controls.autoRotate = turntableOn && !camGoal;
+      controls.update();
+
+      scene.updateMatrixWorld(true);
+
+      if (physicsEnabled && hairCage) {
+        if (windOn) {
+          windVec.set(
+            2.4 + Math.sin(t * 2.7) * 1.3,
+            Math.sin(t * 3.2) * 0.45,
+            -0.8 + Math.cos(t * 2.1) * 0.65
+          );
+        } else {
+          windVec.set(Math.sin(t * 1.6) * 0.12, 0, Math.cos(t * 1.3) * 0.10);
+        }
+
+        const invHeadMat = headGroup.matrixWorld.clone().invert();
+        hairCage.update(dt, headGroup.matrixWorld, invHeadMat, gravityVec, windVec);
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.onload = function () {
+      prevTime = performance.now();
+      animate(performance.now());
+    };
+  </script>
+</body>
+</html>

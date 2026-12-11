@@ -1,0 +1,2901 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Verlet Anime Hair Studio v2</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #131722;
+      font-family: 'Inter', sans-serif;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    kbd {
+      font-family: 'Inter', sans-serif;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #fcd34d;
+    }
+
+    input[type="range"].sculpt-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      background: #1e293b;
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"].sculpt-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #f6d21b;
+      border: 2px solid #0f172a;
+      cursor: pointer;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.55);
+      transition: transform 0.1s ease, background-color 0.15s ease;
+    }
+    input[type="range"].sculpt-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+      background: #fde047;
+    }
+    input[type="range"].sculpt-slider::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #f6d21b;
+      border: 2px solid #0f172a;
+      cursor: pointer;
+    }
+
+    .sculpt-scroll::-webkit-scrollbar { width: 5px; }
+    .sculpt-scroll::-webkit-scrollbar-track { background: transparent; }
+    .sculpt-scroll::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 999px; }
+    .sculpt-scroll::-webkit-scrollbar-thumb:hover { background: rgba(246, 210, 27, 0.55); }
+
+    /* Style buttons are created from JS, so they use plain CSS (not Tailwind JIT) */
+    .style-btn {
+      padding: 6px 12px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 600;
+      background: #1e293b;
+      color: #e2e8f0;
+      box-shadow: none;
+      flex-shrink: 0;
+      transition: all .15s ease;
+      white-space: nowrap;
+    }
+    .style-btn:hover { background: #334155; }
+    .style-btn.on {
+      font-weight: 700;
+      background: #f6d21b;
+      color: #020617;
+      box-shadow: 0 4px 10px rgba(0,0,0,.35);
+    }
+
+    .bang-btn {
+      padding: 5px 6px;
+      border-radius: 9px;
+      font-size: 10.5px;
+      font-weight: 600;
+      line-height: 1.15;
+      background: #1e293b;
+      color: #cbd5e1;
+      border: 1px solid #334155;
+      transition: all .15s ease;
+      text-align: center;
+    }
+    .bang-btn:hover { background: #334155; }
+    .bang-btn.on {
+      font-weight: 800;
+      background: #f6d21b;
+      color: #020617;
+      border-color: #fde047;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://esm.sh/three@0.160.0",
+        "three/addons/": "https://esm.sh/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body class="text-slate-100">
+
+  <!-- Fullscreen 3D Viewport -->
+  <div id="canvas-container"></div>
+
+  <!-- Top Header & Controls -->
+  <header class="fixed top-0 left-0 right-0 z-20 pointer-events-none px-4 py-3 sm:px-6 sm:py-4 flex flex-wrap items-start justify-between gap-2 bg-gradient-to-b from-slate-950/85 via-slate-950/25 to-transparent">
+    <div>
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="px-2.5 py-0.5 rounded-md bg-amber-400/20 border border-amber-400/40 text-amber-300 text-[10px] font-extrabold tracking-wider uppercase">
+          V2 · VERLET CHAIN · SOLID TAIL CORE · 11 STYLES
+        </span>
+        <span id="preset-subtitle" class="text-xs text-slate-400">Off-Center Part + Outward-Wound Bell Shell + S-Curve Curtains</span>
+      </div>
+      <h1 id="preset-title" class="text-lg sm:text-xl font-extrabold tracking-tight text-white mt-1 drop-shadow">
+        Asymmetrical S-Curve Bob
+      </h1>
+      <p class="text-xs text-slate-300/80 max-w-xl hidden sm:block">
+        Drag to orbit · Scroll to zoom · <kbd>Space</kbd> Head Whip · <kbd>H</kbd> Hop · <kbd>T</kbd> Turntable
+      </p>
+    </div>
+
+    <div class="pointer-events-auto flex items-center gap-2 self-start">
+      <button id="btn-toggle-panel" class="px-3 py-2 rounded-xl text-xs font-bold bg-slate-900/95 hover:bg-slate-800 text-amber-300 border border-amber-400/40 shadow-lg backdrop-blur-md flex items-center gap-1.5 transition">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+        </svg>
+        <span id="panel-toggle-label">Hide Inspector</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Collapsible Right-Hand Inspector / Tweaker Drawer -->
+  <aside id="sculpt-drawer" class="fixed top-16 sm:top-[76px] right-3 sm:right-4 bottom-[250px] w-[285px] sm:w-[310px] z-30 pointer-events-auto transition-all duration-200 ease-out flex flex-col rounded-2xl bg-slate-900/92 border border-slate-700/85 shadow-2xl backdrop-blur-xl overflow-hidden">
+    <div class="p-3 border-b border-slate-800 bg-slate-950/60 flex items-center justify-between shrink-0">
+      <span id="drawer-header-title" class="text-[11px] font-extrabold uppercase tracking-wider text-amber-300">
+        Hair Tweaker Inspector
+      </span>
+      <button id="btn-reset-params" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-bold border border-slate-700 transition">
+        Reset
+      </button>
+    </div>
+
+    <div id="drawer-sliders-body" class="flex-1 overflow-y-auto sculpt-scroll p-3 space-y-2.5 text-xs">
+      <!-- Live sliders populated dynamically -->
+    </div>
+  </aside>
+
+  <!-- Bottom Control Dock -->
+  <div class="fixed bottom-3 left-3 right-3 sm:left-4 z-20 sm:max-w-[calc(100vw-345px)] pointer-events-auto">
+    <div class="rounded-2xl bg-slate-900/92 border border-slate-700/85 shadow-2xl backdrop-blur-xl p-2.5 sm:p-3 space-y-2">
+
+      <!-- Row 1: Hairstyle library -->
+      <div class="flex items-start gap-1.5 pb-2 border-b border-slate-800">
+        <span class="text-[10px] font-extrabold uppercase tracking-wider text-amber-300 shrink-0 mt-1.5">Hairstyle</span>
+        <div id="style-row" class="flex flex-wrap items-center gap-1.5"></div>
+      </div>
+
+      <!-- Row 2: Physics Actions & Camera Angle Presets -->
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-slate-800">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 shrink-0">Physics</span>
+          <button id="btn-whip" class="px-2.5 py-1 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-bold text-xs shadow transition shrink-0">
+            ↻ Head Whip
+          </button>
+          <button id="btn-hop" class="px-2.5 py-1 rounded-xl bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-slate-950 font-bold text-xs shadow transition shrink-0">
+            ↑ Hop
+          </button>
+          <button id="btn-wind" class="px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs border border-slate-700 transition shrink-0">
+            Wind: Off
+          </button>
+          <button id="btn-slowmo" class="px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs border border-slate-700 transition shrink-0">
+            Slow-Mo: Off
+          </button>
+          <button id="btn-physics-toggle" class="px-2.5 py-1 rounded-xl bg-sky-400 text-slate-950 font-bold text-xs shadow transition shrink-0">
+            Physics: On
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-0.5 shrink-0">View</span>
+          <button data-yaw="0.0" data-pitch="0.04" class="angle-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 transition shrink-0">Front</button>
+          <button data-yaw="0.62" data-pitch="0.08" class="angle-btn px-2 py-1 rounded-lg text-[11px] font-bold bg-amber-400 text-slate-950 shadow transition shrink-0">3/4 Right</button>
+          <button data-yaw="1.57" data-pitch="0.05" class="angle-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 transition shrink-0">Side Profile</button>
+          <button data-yaw="2.45" data-pitch="0.08" class="angle-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 transition shrink-0">3/4 Back</button>
+          <button data-yaw="3.14" data-pitch="0.06" class="angle-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 transition shrink-0">Back View</button>
+          <button id="btn-turntable" class="px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 border border-slate-700 transition shrink-0">↺ Turntable</button>
+        </div>
+      </div>
+
+      <!-- Row 3: Hair Color Swatches -->
+      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 shrink-0 mr-0.5">Color</span>
+        <button data-color="golden" class="color-btn px-2.5 py-1 rounded-xl text-[11px] font-bold bg-white text-slate-950 shadow flex items-center gap-1.5 shrink-0 transition">
+          <span class="w-2.5 h-2.5 rounded-full bg-[#F6D21B] border border-slate-500"></span> Golden Blonde
+        </button>
+        <button data-color="cream" class="color-btn px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 flex items-center gap-1.5 shrink-0 transition">
+          <span class="w-2.5 h-2.5 rounded-full bg-[#F4DFB6] border border-slate-400"></span> Cream Blonde
+        </button>
+        <button data-color="chestnut" class="color-btn px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 flex items-center gap-1.5 shrink-0 transition">
+          <span class="w-2.5 h-2.5 rounded-full bg-[#7A4428] border border-amber-200/40"></span> Chestnut Brown
+        </button>
+        <button data-color="black" class="color-btn px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 flex items-center gap-1.5 shrink-0 transition">
+          <span class="w-2.5 h-2.5 rounded-full bg-[#282A36] border border-slate-500"></span> Jet Black
+        </button>
+        <button data-color="silver" class="color-btn px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 flex items-center gap-1.5 shrink-0 transition">
+          <span class="w-2.5 h-2.5 rounded-full bg-[#EEF2F7] border border-slate-400"></span> Silver White
+        </button>
+        <button data-color="pink" class="color-btn px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 flex items-center gap-1.5 shrink-0 transition">
+          <span class="w-2.5 h-2.5 rounded-full bg-[#F48FB1] border border-rose-300"></span> Sakura Pink
+        </button>
+        <button data-color="teal" class="color-btn px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 flex items-center gap-1.5 shrink-0 transition">
+          <span class="w-2.5 h-2.5 rounded-full bg-[#3EC6C0] border border-slate-400"></span> Aqua Teal
+        </button>
+        <button data-color="red" class="color-btn px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 flex items-center gap-1.5 shrink-0 transition">
+          <span class="w-2.5 h-2.5 rounded-full bg-[#E0453A] border border-rose-300"></span> Crimson Red
+        </button>
+      </div>
+
+    </div>
+  </div>
+
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+    // ========================================================================
+    // 1. DETERMINISTIC PRNG & VECTOR GEOMETRY HELPERS
+    // ========================================================================
+    function mulberry32(seed) {
+      let a = seed | 0;
+      return () => {
+        a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    function tangentProject(v, n) {
+      return v.clone().addScaledVector(n, -v.dot(n));
+    }
+
+    function perpTo(t) {
+      const a = Math.abs(t.x) < 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+      return a.addScaledVector(t, -a.dot(t)).normalize();
+    }
+
+    // +Z = front, +X = viewer's right
+    function sphereDir(phi, az) {
+      return new THREE.Vector3(
+        Math.sin(phi) * Math.sin(az),
+        Math.cos(phi),
+        Math.sin(phi) * Math.cos(az)
+      );
+    }
+
+    function hairlinePhi(az, front = 0.27, back = 0.70) {
+      const frontMask = Math.pow(Math.max(0, Math.cos(az)), 1.4);
+      return THREE.MathUtils.lerp(back * Math.PI, front * Math.PI, frontMask);
+    }
+
+    // ========================================================================
+    // 2. CORE RIBBON / BLADE STRIP SWEEPER
+    // ========================================================================
+    function sweepStrip(points, normalHints, halfW, halfT, { radial = 6, flattenInner = 0.4 } = {}) {
+      const n = points.length;
+      const pos = [], uvs = [], idx = [];
+      const T = new THREE.Vector3(), N = new THREE.Vector3(), W = new THREE.Vector3();
+
+      for (let i = 0; i < n; i++) {
+        const a = points[Math.max(0, i - 1)];
+        const b = points[Math.min(n - 1, i + 1)];
+        T.subVectors(b, a).normalize();
+
+        N.copy(normalHints[i]);
+        N.addScaledVector(T, -N.dot(T));
+        if (N.lengthSq() < 1e-8) N.copy(perpTo(T));
+        N.normalize();
+        W.crossVectors(T, N).normalize();
+
+        for (let j = 0; j <= radial; j++) {
+          const th = (j / radial) * Math.PI * 2;
+          const x = Math.cos(th) * halfW[i];
+          let y = Math.sin(th) * halfT[i];
+          if (y < 0) y *= flattenInner;
+
+          pos.push(
+            points[i].x + W.x * x + N.x * y,
+            points[i].y + W.y * x + N.y * y,
+            points[i].z + W.z * x + N.z * y
+          );
+          uvs.push(j / radial, i / (n - 1));
+        }
+      }
+
+      const ring = radial + 1;
+      for (let i = 0; i < n - 1; i++) {
+        for (let j = 0; j < radial; j++) {
+          const a = i * ring + j;
+          const b = (i + 1) * ring + j;
+          const c = (i + 1) * ring + j + 1;
+          const d = i * ring + j + 1;
+          idx.push(a, b, d, b, c, d);
+        }
+      }
+
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      return g;
+    }
+
+    // Flow-field outward spike blade
+    function makeBlade(rootDir, aim, R, {
+      length, halfWidth, lift, yaw, tipPitch, taper = 0.9, segs = 9, thickness = 0.32
+    }) {
+      const n = rootDir.clone().normalize();
+      const aimT = tangentProject(aim, n);
+      if (aimT.lengthSq() < 1e-6) aimT.copy(perpTo(n));
+      aimT.normalize();
+
+      const T = aimT.clone().multiplyScalar(Math.cos(lift)).addScaledVector(n, Math.sin(lift)).normalize();
+      const p = n.clone().multiplyScalar(R * 0.97);
+      const step = length / segs;
+
+      const pts = [], hints = [], hw = [], ht = [];
+      const cum = (t) => Math.pow(t, 1.7);
+
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+
+        const q = p.clone();
+        const minR = R * 1.03;
+        if (i > 0 && q.length() < minR) q.setLength(minR);
+        pts.push(q);
+        hints.push(q.clone().normalize());
+
+        const w = Math.max(0.004 * R, halfWidth * Math.pow(1 - t, taper));
+        hw.push(w);
+        ht.push(w * thickness);
+
+        if (i === segs) break;
+
+        const N = hints[i].clone().addScaledVector(T, -hints[i].dot(T)).normalize();
+        const W = new THREE.Vector3().crossVectors(T, N).normalize();
+        const dt = cum((i + 1) / segs) - cum(t);
+
+        T.applyAxisAngle(N, yaw * dt);
+        T.applyAxisAngle(W, tipPitch * dt - lift * 0.35 / segs);
+        T.normalize();
+
+        p.addScaledVector(T, step);
+      }
+
+      return sweepStrip(pts, hints, hw, ht);
+    }
+
+    // Skull cap base shell (outward counter-clockwise winding)
+    function buildCap(R, segsU = 44, segsV = 18) {
+      const pos = [], uvs = [], idx = [];
+      for (let iv = 0; iv <= segsV; iv++) {
+        const v = iv / segsV;
+        for (let iu = 0; iu <= segsU; iu++) {
+          const az = (iu / segsU) * Math.PI * 2;
+          const phi = v * hairlinePhi(az);
+          const d = sphereDir(phi, az).multiplyScalar(R * 1.02);
+          pos.push(d.x, d.y, d.z);
+          uvs.push(0.25, v * 0.5);
+        }
+      }
+      const row = segsU + 1;
+      for (let iv = 0; iv < segsV; iv++) {
+        for (let iu = 0; iu < segsU; iu++) {
+          const a = iv * row + iu, b = (iv + 1) * row + iu, c = b + 1, d = a + 1;
+          idx.push(a, b, d, b, c, d);
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      return g;
+    }
+
+    let hairBangsPreset = 'swept';
+
+    // ========================================================================
+    // 3. FOREHEAD-HUGGING FRINGE / BANGS BUILDER (Eliminates Floating Bangs)
+    // ========================================================================
+    function buildForeheadHuggingFringe(R, rng, {
+      fringeCount = 9,
+      fringePartAz = 0.0,
+      bangLength = 0.80,
+      bangHug = 0.72,
+      halfWidthBase = 0.17,
+      curlStrength = 0.75,
+      tipFlickOut = 0.35,
+      partSweep = 1.0
+    } = {}) {
+      const fringeGeos = [];
+      if (fringeCount <= 0) return fringeGeos;
+
+      // A preset from the bangs library replaces the default fringe when selected
+      if (hairBangsPreset && BANGS_PRESETS[hairBangsPreset]) {
+        return buildBangs(R, rng, hairBangsPreset, {
+          bangLength,
+          bangHug,
+          partAz: fringePartAz,
+          curlStrength,
+          tipFlick: tipFlickOut
+        });
+      }
+
+      for (let k = 0; k < fringeCount; k++) {
+        const s = fringeCount === 1 ? 0 : (k / (fringeCount - 1)) * 2 - 1; // -1 .. +1
+        const az = s * 0.88 + fringePartAz * 0.3;
+        const phi = Math.PI * 0.15 + Math.abs(s) * 0.06;
+        const u = sphereDir(phi, az);
+
+        const dPhi = sphereDir(phi + 0.01, az).sub(u).normalize();
+        const dAz = sphereDir(phi, az + 0.01).sub(u).normalize();
+        const side = Math.sign(az - fringePartAz) || 1;
+        const aim = dPhi.multiplyScalar(1.0).addScaledVector(dAz, side * (0.28 + Math.abs(s) * 0.75) * partSweep);
+
+        const len = R * (bangLength + rng() * 0.24 + (1 - Math.abs(s)) * 0.12);
+        const halfW = R * (halfWidthBase + rng() * 0.04);
+        const segs = 12;
+        const pts = [], hints = [], hw = [], ht = [];
+
+        const n = u.clone().normalize();
+        const aimT = tangentProject(aim, n).normalize();
+        const initialLift = 0.14;
+        const T = aimT.clone().multiplyScalar(Math.cos(initialLift)).addScaledVector(n, Math.sin(initialLift)).normalize();
+        const p = n.clone().multiplyScalar(R * 0.99);
+        const step = len / segs;
+        const yaw = -side * (curlStrength * 0.85 + rng() * 0.45);
+
+        for (let i = 0; i <= segs; i++) {
+          const t = i / segs;
+          const q = p.clone();
+          // Hug the forehead contour closely instead of projecting outward into space
+          const targetR = R * (1.025 + 0.03 * Math.sin(t * Math.PI * 0.85));
+          if (i > 0) {
+            q.setLength(THREE.MathUtils.lerp(q.length(), targetR, bangHug));
+          }
+
+          pts.push(q);
+          hints.push(q.clone().normalize());
+
+          const w = Math.max(0.004 * R, halfW * Math.pow(1 - t, 0.82));
+          hw.push(w);
+          ht.push(w * 0.32);
+
+          if (i === segs) break;
+
+          const N = hints[i].clone().addScaledVector(T, -hints[i].dot(T)).normalize();
+          const W = new THREE.Vector3().crossVectors(T, N).normalize();
+          const dt = 1 / segs;
+
+          T.applyAxisAngle(N, yaw * dt * 1.4);
+          // Negative pitch (-0.55) hugs the brow for first 70%, subtle outward tip flick (+0.35) on final 30%
+          const contourPitch = t < 0.7 ? -0.55 : tipFlickOut;
+          T.applyAxisAngle(W, contourPitch * dt);
+          T.normalize();
+          p.addScaledVector(T, step);
+        }
+
+        fringeGeos.push(sweepStrip(pts, hints, hw, ht));
+      }
+
+      return fringeGeos;
+    }
+
+    // ========================================================================
+    // 4. HAIRSTYLE 1: ASYMMETRICAL S-CURVE BOB (WITH FIXED OUTWARD CAP WINDING)
+    // ========================================================================
+    function createSculptedClump(points, widths, thicknesses, options = {}) {
+      const {
+        radialSegs = 12,
+        lengthSegs = 26,
+        crownLift = 0.0,
+        flattenInner = 0.45,
+        twistAngle = 0.0,
+        edgeCrease = 0.15
+      } = options;
+
+      const curve = new THREE.CatmullRomCurve3(points, false, 'catmullrom', 0.45);
+      const frames = curve.computeFrenetFrames(lengthSegs, false);
+
+      const positions = [];
+      const uvs = [];
+      const indices = [];
+
+      const p0 = curve.getPointAt(0);
+      const initT = frames.tangents[0].clone().normalize();
+      let refN = p0.clone();
+      if (refN.lengthSq() < 1e-5) refN.set(0, 1, 0);
+      refN.sub(initT.clone().multiplyScalar(refN.dot(initT))).normalize();
+      if (refN.lengthSq() < 1e-5) refN.set(0, 0, 1);
+
+      let prevT = initT.clone();
+      let prevN = refN.clone();
+
+      for (let i = 0; i <= lengthSegs; i++) {
+        const t = i / lengthSegs;
+        const pos = curve.getPointAt(t);
+        const T = frames.tangents[i].clone().normalize();
+
+        const rotAxis = new THREE.Vector3().crossVectors(prevT, T);
+        if (rotAxis.lengthSq() > 1e-8) {
+          rotAxis.normalize();
+          const angle = Math.acos(THREE.MathUtils.clamp(prevT.dot(T), -1, 1));
+          prevN.applyAxisAngle(rotAxis, angle).normalize();
+        }
+        prevN.sub(T.clone().multiplyScalar(prevN.dot(T))).normalize();
+        prevT.copy(T);
+
+        const B = new THREE.Vector3().crossVectors(T, prevN).normalize();
+        const N = prevN.clone();
+
+        const twist = twistAngle * t;
+        const cosTw = Math.cos(twist);
+        const sinTw = Math.sin(twist);
+        const rotN = N.clone().multiplyScalar(cosTw).addScaledVector(B, sinTw);
+        const rotB = B.clone().multiplyScalar(cosTw).addScaledVector(N, -sinTw);
+
+        const wIdx = t * (widths.length - 1);
+        const w0 = Math.floor(wIdx);
+        const w1 = Math.min(widths.length - 1, w0 + 1);
+        const halfW = THREE.MathUtils.lerp(widths[w0], widths[w1], wIdx - w0);
+
+        const thIdx = t * (thicknesses.length - 1);
+        const th0 = Math.floor(thIdx);
+        const th1 = Math.min(thicknesses.length - 1, th0 + 1);
+        const halfTh = THREE.MathUtils.lerp(thicknesses[th0], thicknesses[th1], thIdx - th0);
+
+        for (let j = 0; j <= radialSegs; j++) {
+          const u = j / radialSegs;
+          const theta = u * Math.PI * 2;
+
+          let localX = Math.cos(theta) * halfW;
+          let localY = Math.sin(theta) * halfTh;
+
+          if (localY < 0) localY *= flattenInner;
+          if (localY > 0) localY += Math.pow(Math.max(0, Math.sin(theta)), 2.2) * edgeCrease * halfTh;
+          localY += crownLift * Math.sin(Math.PI * Math.min(1, t * 2.2));
+
+          const vPos = pos.clone()
+            .addScaledVector(rotB, localX)
+            .addScaledVector(rotN, localY);
+
+          positions.push(vPos.x, vPos.y, vPos.z);
+          uvs.push(u, t);
+        }
+      }
+
+      const ringVerts = radialSegs + 1;
+      for (let i = 0; i < lengthSegs; i++) {
+        for (let j = 0; j < radialSegs; j++) {
+          const a = i * ringVerts + j;
+          const b = (i + 1) * ringVerts + j;
+          const c = (i + 1) * ringVerts + (j + 1);
+          const d = i * ringVerts + (j + 1);
+          indices.push(a, b, d);
+          indices.push(b, c, d);
+        }
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function buildAsymmetricalSCurveBob(R = 1.0, opts = {}) {
+      const {
+        partX = -0.22 * R,
+        bellFlare = 1.0,
+        curtainSweep = 1.0,
+        bangLength = 1.0
+      } = opts;
+
+      const parts = [];
+      const heavySign = partX <= 0 ? 1 : -1;
+      const oppSign = -heavySign;
+
+      // A. Sculpted Rounded Back & Crown Bob Bell Shell
+      const capSegsU = 40;
+      const capSegsV = 28;
+      const capPos = [];
+      const capUvs = [];
+      const capIdx = [];
+
+      for (let iv = 0; iv <= capSegsV; iv++) {
+        const v = iv / capSegsV;
+        for (let iu = 0; iu <= capSegsU; iu++) {
+          const u = iu / capSegsU;
+          const azimuth = u * Math.PI * 2;
+          const sinA = Math.sin(azimuth);
+          const cosA = Math.cos(azimuth);
+
+          const frontMask = Math.pow(Math.max(0, cosA), 1.4);
+          const maxPhi = THREE.MathUtils.lerp(Math.PI * 0.72, Math.PI * 0.25, frontMask);
+          const phi = v * maxPhi;
+
+          const flare = Math.sin(v * Math.PI * 0.82) * (0.14 * bellFlare) * R * (1.0 - 0.55 * frontMask);
+          const backVolume = Math.max(0, -cosA) * Math.sin(v * Math.PI * 0.9) * (0.16 * bellFlare) * R;
+
+          const distFromPart = Math.abs(sinA * Math.sin(phi) * R - partX);
+          const partRidge = Math.exp(-distFromPart * distFromPart * 14.0) * Math.sin(v * Math.PI) * 0.085 * R;
+
+          const r = R * 1.035 + flare + backVolume + partRidge;
+
+          let x = r * Math.sin(phi) * sinA;
+          let y = r * Math.cos(phi);
+          let z = r * Math.sin(phi) * cosA;
+
+          x += partX * (1.0 - v) * 0.55;
+
+          const sideMask = Math.pow(Math.abs(sinA), 2.0) * (1.0 - frontMask);
+          if (v > 0.45 && sideMask > 0.3) {
+            const earCut = Math.sin(((v - 0.45) / 0.55) * Math.PI) * 0.05 * R * sideMask;
+            x -= Math.sign(sinA) * earCut;
+          }
+
+          if (v > 0.85) {
+            const hemT = (v - 0.85) / 0.15;
+            x *= 1.0 - hemT * 0.04;
+            z *= 1.0 - hemT * 0.04;
+          }
+
+          capPos.push(x, y, z);
+          capUvs.push(u, v * 0.85);
+        }
+      }
+
+      // CRITICAL FIX: Counter-clockwise outward triangle winding so back normals point OUTWARD
+      const rowStride = capSegsU + 1;
+      for (let iv = 0; iv < capSegsV; iv++) {
+        for (let iu = 0; iu < capSegsU; iu++) {
+          const a = iv * rowStride + iu;
+          const b = (iv + 1) * rowStride + iu;
+          const c = (iv + 1) * rowStride + (iu + 1);
+          const d = iv * rowStride + (iu + 1);
+          capIdx.push(a, b, d);
+          capIdx.push(b, c, d);
+        }
+      }
+
+      const capGeo = new THREE.BufferGeometry();
+      capGeo.setAttribute('position', new THREE.Float32BufferAttribute(capPos, 3));
+      capGeo.setAttribute('uv', new THREE.Float32BufferAttribute(capUvs, 2));
+      capGeo.setIndex(capIdx);
+      capGeo.computeVertexNormals();
+      parts.push(capGeo);
+
+      // B. Heavy Swept S-Curve Front Curtain (+X Side)
+      const sw = curtainSweep;
+      const bl = bangLength;
+      parts.push(createSculptedClump(
+        [
+          new THREE.Vector3(partX + heavySign * 0.02 * R,  0.98 * R,  0.22 * R),
+          new THREE.Vector3(heavySign * 0.18 * sw * R,     1.06 * R,  0.62 * R),
+          new THREE.Vector3(heavySign * 0.56 * sw * R,     0.74 * R,  0.84 * R),
+          new THREE.Vector3(heavySign * 0.86 * R,          0.22 * R,  0.72 * R),
+          new THREE.Vector3(heavySign * 0.92 * R,         -0.34 * bl * R,  0.54 * R),
+          new THREE.Vector3(heavySign * (0.92 + 0.12 * sw) * R, -0.74 * bl * R, 0.42 * R)
+        ],
+        [0.18 * R, 0.34 * R, 0.36 * R, 0.28 * R, 0.16 * R, 0.015 * R],
+        [0.09 * R, 0.14 * R, 0.13 * R, 0.10 * R, 0.06 * R, 0.01 * R],
+        { lengthSegs: 28, radialSegs: 14, edgeCrease: 0.22, twistAngle: -heavySign * 0.25 }
+      ));
+
+      // Secondary layered under-lock behind the main heavy S-curve sweep
+      parts.push(createSculptedClump(
+        [
+          new THREE.Vector3(partX + heavySign * 0.08 * R,  0.96 * R,  0.05 * R),
+          new THREE.Vector3(heavySign * 0.45 * R,          0.95 * R,  0.42 * R),
+          new THREE.Vector3(heavySign * 0.84 * R,          0.48 * R,  0.48 * R),
+          new THREE.Vector3(heavySign * 1.02 * R,         -0.12 * R,  0.34 * R),
+          new THREE.Vector3(heavySign * 1.06 * R,         -0.66 * bl * R, 0.18 * R),
+          new THREE.Vector3(heavySign * 0.96 * R,         -0.86 * bl * R, 0.08 * R)
+        ],
+        [0.20 * R, 0.32 * R, 0.34 * R, 0.28 * R, 0.18 * R, 0.02 * R],
+        [0.08 * R, 0.12 * R, 0.12 * R, 0.10 * R, 0.07 * R, 0.01 * R],
+        { lengthSegs: 24, radialSegs: 12, edgeCrease: 0.15 }
+      ));
+
+      // C. Shorter Tucked Cheek-Framing S-Curve Lock (-X Side)
+      parts.push(createSculptedClump(
+        [
+          new THREE.Vector3(partX + oppSign * 0.03 * R,  0.97 * R,  0.24 * R),
+          new THREE.Vector3(oppSign * 0.48 * R,          0.86 * R,  0.64 * R),
+          new THREE.Vector3(oppSign * 0.78 * R,          0.42 * R,  0.68 * R),
+          new THREE.Vector3(oppSign * 0.90 * R,         -0.10 * R,  0.54 * R),
+          new THREE.Vector3(oppSign * 0.82 * R,         -0.54 * bl * R, 0.44 * R),
+          new THREE.Vector3(oppSign * 0.68 * R,         -0.72 * bl * R, 0.48 * R)
+        ],
+        [0.16 * R, 0.28 * R, 0.30 * R, 0.24 * R, 0.14 * R, 0.015 * R],
+        [0.08 * R, 0.11 * R, 0.11 * R, 0.09 * R, 0.05 * R, 0.01 * R],
+        { lengthSegs: 24, radialSegs: 12, edgeCrease: 0.18, twistAngle: -oppSign * 0.2 }
+      ));
+
+      // D. Lower Back/Side Flared Bob Tips
+      for (const side of [-1, 1]) {
+        parts.push(createSculptedClump(
+          [
+            new THREE.Vector3(side * 0.55 * R,  0.65 * R, -0.45 * R),
+            new THREE.Vector3(side * 0.88 * R,  0.15 * R, -0.42 * R),
+            new THREE.Vector3(side * (0.94 + 0.08 * bellFlare) * R, -0.38 * R, -0.32 * R),
+            new THREE.Vector3(side * (0.98 + 0.10 * bellFlare) * R, -0.78 * R, -0.18 * R),
+            new THREE.Vector3(side * 0.96 * R, -0.92 * R, -0.05 * R)
+          ],
+          [0.26 * R, 0.36 * R, 0.36 * R, 0.22 * R, 0.02 * R],
+          [0.10 * R, 0.14 * R, 0.14 * R, 0.08 * R, 0.01 * R],
+          { lengthSegs: 20, radialSegs: 12, edgeCrease: 0.14 }
+        ));
+      }
+
+      return mergeGeometries(parts, false);
+    }
+
+    // ========================================================================
+    // 5. HAIRSTYLE 2: SPIKY ANIME (FLOW-FIELD BLADES + FOREHEAD-HUGGING BANGS)
+    // ========================================================================
+    function buildSpikyAnimeHair(R = 1.0, opts = {}) {
+      const {
+        seed = 11,
+        count = 120,
+        whorl = new THREE.Vector3(0.15, 1.0, 0.25).normalize(),
+        sweep = new THREE.Vector3(0, 0.35, -1).normalize(),
+        sweepAmount = 0.9,
+        gravityAmount = 0.35,
+        lenTop = [0.55, 0.95],
+        lenLow = [0.85, 1.45],
+        halfWidth = 0.17,
+        liftTop = 1.0,
+        liftLow = 0.38,
+        curl = 0.9,
+        swirlBias = 0.35,
+        tipFlick = 0.55,
+        fringe = true,
+        fringeCount = 9,
+        fringePartAz = 0.0,
+        bangLength = 0.80,
+        bangHug = 0.72
+      } = opts;
+
+      const rng = mulberry32(seed);
+      const parts = [buildCap(R)];
+      const golden = Math.PI * (3 - Math.sqrt(5));
+      const down = new THREE.Vector3(0, -1, 0);
+
+      for (let i = 0; i < count; i++) {
+        const y = 1 - (i / (count - 1)) * 1.55;
+        const phi0 = Math.acos(THREE.MathUtils.clamp(y, -1, 1));
+        const az = i * golden;
+        const phi = phi0 + (rng() - 0.5) * 0.12;
+        const azJ = az + (rng() - 0.5) * 0.18;
+
+        const azN = ((azJ % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+        const maxPhi = hairlinePhi(azN);
+        if (phi > maxPhi) continue;
+
+        const u = sphereDir(phi, azJ);
+        const v = THREE.MathUtils.clamp(phi / maxPhi, 0, 1);
+
+        const away = tangentProject(u.clone().sub(whorl), u);
+        if (away.lengthSq() < 1e-6) away.copy(perpTo(u));
+        away.normalize();
+        const comb = tangentProject(sweep, u);
+        const grav = tangentProject(down, u);
+        const aim = away.multiplyScalar(1.0)
+          .addScaledVector(comb, sweepAmount)
+          .addScaledVector(grav, gravityAmount * v);
+        aim.add(perpTo(u).applyAxisAngle(u, rng() * 6.283).multiplyScalar(0.35));
+
+        const lr = v < 0.5 ? lenTop : lenLow;
+        const length = R * THREE.MathUtils.lerp(lr[0], lr[1], rng());
+        const sgn = rng() < 0.5 + swirlBias * 0.5 ? 1 : -1;
+
+        parts.push(makeBlade(u, aim, R, {
+          length,
+          halfWidth: R * halfWidth * (0.8 + rng() * 0.5),
+          lift: THREE.MathUtils.lerp(liftTop, liftLow, v) + (rng() - 0.5) * 0.25,
+          yaw: sgn * curl * (0.5 + rng() * 0.7),
+          tipPitch: tipFlick * (0.4 + rng() * 0.9)
+        }));
+      }
+
+      if (fringe) {
+        parts.push(...buildForeheadHuggingFringe(R, rng, {
+          fringeCount,
+          fringePartAz,
+          bangLength,
+          bangHug,
+          halfWidthBase: halfWidth,
+          curlStrength: curl,
+          tipFlickOut: tipFlick * 0.65
+        }));
+      }
+
+      return mergeGeometries(parts, false);
+    }
+
+
+    // ========================================================================
+    // 6. BANGS LIBRARY — six cut presets shared by every fringe style
+    // ========================================================================
+    const BANGS_PRESETS = {
+      swept: {
+        label: 'Side Swept', count: 9, span: 0.88, part: 0.0, length: 0.80, stretch: 0.24,
+        width: 0.17, sweep: 1.0, curl: 0.85, blunt: 0, hug: 0.72, centerBonus: 0.12
+      },
+      blunt: {
+        label: 'Straight Blunt', count: 12, span: 0.82, part: 0.0, length: 0.62, stretch: 0.03,
+        width: 0.105, sweep: 0.10, curl: 0.18, blunt: 0.8, hug: 0.95, centerBonus: 0.0, panel: true
+      },
+      curtain: {
+        label: 'Center Curtain', count: 10, span: 0.95, part: 0.0, length: 0.86, stretch: 0.18,
+        width: 0.165, sweep: 1.9, curl: 1.15, blunt: 0, hug: 0.66, centerBonus: 0.10
+      },
+      choppy: {
+        label: 'Choppy', count: 10, span: 0.86, part: 0.04, length: 0.76, stretch: 0.32,
+        width: 0.175, sweep: 0.7, curl: 0.55, blunt: 0.35, hug: 0.80, centerBonus: 0.06, tilt: 0.35
+      },
+      wispy: {
+        label: 'Wispy', count: 6, span: 0.90, part: 0.0, length: 0.92, stretch: 0.35,
+        width: 0.095, sweep: 0.85, curl: 0.80, blunt: 0, hug: 0.75, centerBonus: 0.10
+      },
+      deeppart: {
+        label: 'Deep Side Part', count: 9, span: 1.02, part: 0.42, length: 0.84, stretch: 0.22,
+        width: 0.17, sweep: 1.5, curl: 1.0, blunt: 0, hug: 0.70, centerBonus: 0.06, heavy: 0.3
+      }
+    };
+    const BANGS_ORDER = ['swept', 'blunt', 'curtain', 'choppy', 'wispy', 'deeppart'];
+
+    // Solid shell behind blunt bangs so no forehead shows between the locks
+    function buildBangsPanel(R, cfg, part) {
+      const span = Math.min(1.2, cfg.span * 1.04);
+      const surf = (u, v) => {
+        const az = part + (u * 2 - 1) * span;
+        const edge = Math.abs(u * 2 - 1);
+        const phiTop = Math.PI * 0.125;
+        const phiBot = Math.PI * (0.285 + 0.16 * edge * edge);
+        const phi = THREE.MathUtils.lerp(phiTop, phiBot, v);
+        const r = R * (1.028 + 0.020 * v + 0.010 * Math.sin(u * Math.PI));
+        return sphereDir(phi, az).multiplyScalar(r);
+      };
+      return buildShell(surf, 30, 14, 0.045 * R, (p) => p.clone().normalize());
+    }
+
+    function buildBangs(R, rng, key, {
+      bangLength = 0.8, bangHug = 0.74, partAz = 0.0, curlStrength = 0.75, tipFlick = 0.35
+    } = {}) {
+      const cfg = BANGS_PRESETS[key] || BANGS_PRESETS.swept;
+      const geos = [];
+      const lenMul = bangLength / 0.8;
+      const hugMul = bangHug / 0.74;
+      const n = Math.max(3, cfg.count);
+      const part = partAz + cfg.part * 0.55;
+
+      if (cfg.panel) geos.push(buildBangsPanel(R, cfg, part));
+
+      for (let k = 0; k < n; k++) {
+        const s = n === 1 ? 0 : (k / (n - 1)) * 2 - 1;
+        const az = part + s * cfg.span;
+        const phi = Math.PI * 0.15 + Math.abs(s) * 0.06;
+        const u = sphereDir(phi, az);
+
+        const dPhi = sphereDir(phi + 0.01, az).sub(u).normalize();
+        const dAz = sphereDir(phi, az + 0.01).sub(u).normalize();
+        const side = Math.sign(az - part) || 1;
+        const heavy = cfg.heavy ? 1 + cfg.heavy * Math.max(0, s * side) : 1;
+        const aim = dPhi.multiplyScalar(1.0).addScaledVector(dAz, side * (0.28 + Math.abs(s) * 0.75) * cfg.sweep);
+
+        let len = R * (cfg.length + rng() * cfg.stretch + (1 - Math.abs(s)) * cfg.centerBonus) * lenMul * heavy;
+        if (cfg.tilt) len *= 1 + cfg.tilt * 0.35 * s;
+        const halfW = R * cfg.width * (0.9 + rng() * 0.2);
+        const hug = Math.min(1, cfg.hug * hugMul);
+        const segs = 12;
+        const pts = [], hints = [], hw = [], ht = [];
+
+        const nrm = u.clone().normalize();
+        const aimT = tangentProject(aim, nrm).normalize();
+        const T = aimT.clone().multiplyScalar(Math.cos(0.14)).addScaledVector(nrm, Math.sin(0.14)).normalize();
+        const p = nrm.clone().multiplyScalar(R * 0.99);
+        const stepLen = len / segs;
+        const yaw = -side * (cfg.curl * curlStrength * 0.85 + (rng() - 0.5) * 0.45);
+
+        for (let i = 0; i <= segs; i++) {
+          const t = i / segs;
+          const q = p.clone();
+          const targetR = R * (1.025 + 0.03 * Math.sin(t * Math.PI * 0.85));
+          if (i > 0) q.setLength(THREE.MathUtils.lerp(q.length(), targetR, hug));
+
+          pts.push(q);
+          hints.push(q.clone().normalize());
+
+          let w;
+          if (cfg.blunt > 0) w = halfW * (1 - cfg.blunt * 0.45 * Math.pow(t, 1.5));
+          else w = halfW * Math.pow(1 - t, 0.82);
+          w = Math.max(0.004 * R, w);
+          hw.push(w);
+          ht.push(Math.max(0.003 * R, w * 0.32));
+
+          if (i === segs) break;
+
+          const N = hints[i].clone().addScaledVector(T, -hints[i].dot(T)).normalize();
+          const W = new THREE.Vector3().crossVectors(T, N).normalize();
+          const dt = 1 / segs;
+          T.applyAxisAngle(N, yaw * dt * 1.4);
+          const contourPitch = t < 0.7 ? -0.55 : tipFlick * (cfg.blunt > 0 ? 0.25 : 1);
+          T.applyAxisAngle(W, contourPitch * dt);
+          T.normalize();
+          p.addScaledVector(T, stepLen);
+        }
+
+        geos.push(sweepStrip(pts, hints, hw, ht));
+      }
+      return geos;
+    }
+
+    // ========================================================================
+    // 7. SOLID TAIL SYSTEM — one closed core + clumps wrapped on its surface
+    //    (replaces the ring of needle ribbons that made tails look spiky)
+    // ========================================================================
+    const sstep = (a, b, x) => {
+      const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1);
+      return t * t * (3 - 2 * t);
+    };
+
+    // Smooth interpolation through [t, value] knots
+    function sampleProfile(profile, t) {
+      const tt = THREE.MathUtils.clamp(t, 0, 1);
+      for (let i = 0; i < profile.length - 1; i++) {
+        const a = profile[i], b = profile[i + 1];
+        if (tt <= b[0]) {
+          let k = (tt - a[0]) / Math.max(1e-6, b[0] - a[0]);
+          k = k * k * (3 - 2 * k);
+          return THREE.MathUtils.lerp(a[1], b[1], k);
+        }
+      }
+      return profile[profile.length - 1][1];
+    }
+
+    // Teardrop mass profile: closed at the tie, fat at ~40%, closed at the tip
+    const TAIL_PROFILE = [[0, 0], [0.05, 0.55], [0.16, 0.88], [0.36, 1.0], [0.60, 0.96], [0.78, 0.82], [0.90, 0.60], [0.97, 0.34], [1, 0]];
+
+    // Walks a tail axis: optional steering toward a direction + optional S-bend
+    function integrateTailAxis(start, T0, length, segs, { steer = null, steerAmount = 0, bendAxis = null, bend = 0 } = {}) {
+      const pts = [], tans = [];
+      const T = T0.clone().normalize();
+      const p = start.clone();
+      const stepLen = length / segs;
+      for (let i = 0; i <= segs; i++) {
+        pts.push(p.clone());
+        tans.push(T.clone());
+        if (i === segs) break;
+        if (steer && steerAmount > 0) T.addScaledVector(steer, steerAmount / segs).normalize();
+        if (bendAxis && bend !== 0) T.applyAxisAngle(bendAxis, bend * Math.cos((i / segs) * Math.PI) * (2.0 / segs));
+        T.normalize();
+        p.addScaledVector(T, stepLen);
+      }
+      return { pts, tans };
+    }
+
+    // Stable cross-section frames (thin = sideways, wide = in the swing plane)
+    function tailFrames(axis) {
+      const thin = [], wide = [];
+      let cur = null;
+      for (let i = 0; i < axis.pts.length; i++) {
+        const T = axis.tans[i];
+        if (!cur) cur = new THREE.Vector3(1, 0, 0).addScaledVector(T, -T.x);
+        else cur.addScaledVector(T, -cur.dot(T));
+        if (cur.lengthSq() < 0.05) cur = new THREE.Vector3(0, 1, 0).addScaledVector(T, -T.y);
+        if (cur.lengthSq() < 0.05) cur = new THREE.Vector3(0, 0, 1).addScaledVector(T, -T.z);
+        cur.normalize();
+        thin.push(cur.clone());
+        wide.push(new THREE.Vector3().crossVectors(T, cur).normalize());
+      }
+      return { thin, wide };
+    }
+
+    function makeAxisSampler(axis, frames) {
+      const AX = axis.pts.length - 1;
+      return (tt) => {
+        const f = THREE.MathUtils.clamp(tt, 0, 1) * AX;
+        const i0 = Math.floor(f), i1 = Math.min(AX, i0 + 1), k = f - i0;
+        return {
+          p: axis.pts[i0].clone().lerp(axis.pts[i1], k),
+          T: axis.tans[i0].clone().lerp(axis.tans[i1], k).normalize(),
+          thin: frames.thin[i0].clone().lerp(frames.thin[i1], k).normalize(),
+          wide: frames.wide[i0].clone().lerp(frames.wide[i1], k).normalize()
+        };
+      };
+    }
+
+    // Closed solid core so the tail reads as one mass with no see-through gaps
+    function buildTailCore(sample, radiusAt, { segs = 34, radial = 14, aspect = 0.72, end = 0.88 } = {}) {
+      const pts = [], hints = [], hw = [], ht = [];
+      for (let i = 0; i <= segs; i++) {
+        const t = (i / segs) * end;
+        const s = sample(t);
+        const r = Math.max(0.003, radiusAt(t));
+        pts.push(s.p);
+        hints.push(s.thin);
+        hw.push(r);
+        ht.push(Math.max(0.002, r * aspect));
+      }
+      return sweepStrip(pts, hints, hw, ht, { radial, flattenInner: 1.0 });
+    }
+
+    // A wide leaf-shaped clump lying on the core surface (never a lone needle)
+    function buildTailClump(sample, radiusAt, { t0, t1, angCenter, angSpan, lift, layer, flick, aspect, segs = 26, across = 8 }) {
+      const pos = [], uvs = [], idx = [];
+      for (let i = 0; i <= segs; i++) {
+        const s = i / segs;
+        const t = THREE.MathUtils.lerp(t0, t1, s);
+        const f = sample(t);
+        const coreR = radiusAt(t);
+        const span = angSpan * Math.pow(sstep(0, 0.12, s), 0.6) * Math.pow(1 - sstep(0.45, 1.0, s), 0.75);
+        const bump = lift * Math.pow(Math.sin(Math.PI * s), 0.8);
+        const rw = coreR + layer + bump;
+        const rt = coreR * aspect + layer + bump;
+        const fl = flick * s * s * s;
+        const ca = Math.cos(angCenter), sa = Math.sin(angCenter);
+        const fx = (f.wide.x * ca + f.thin.x * sa) * fl;
+        const fy = (f.wide.y * ca + f.thin.y * sa) * fl;
+        const fz = (f.wide.z * ca + f.thin.z * sa) * fl;
+        for (let j = 0; j <= across; j++) {
+          const u = j / across;
+          const th = angCenter + (u - 0.5) * span;
+          const c = Math.cos(th) * rw, sn = Math.sin(th) * rt;
+          pos.push(
+            f.p.x + f.wide.x * c + f.thin.x * sn + fx,
+            f.p.y + f.wide.y * c + f.thin.y * sn + fy,
+            f.p.z + f.wide.z * c + f.thin.z * sn + fz
+          );
+          uvs.push(u, s);
+        }
+      }
+      const ring = across + 1;
+      for (let i = 0; i < segs; i++) {
+        for (let j = 0; j < across; j++) {
+          const a = i * ring + j;
+          const b = (i + 1) * ring + j;
+          const c = (i + 1) * ring + j + 1;
+          const d = i * ring + j + 1;
+          idx.push(a, b, d, b, c, d);
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      return g;
+    }
+
+    // Full tail: core + overlapping surface clumps + matching Verlet spine
+    function buildTail(R, {
+      start, T0, length, steer = null, steerAmount = 0, bendAxis = null, bend = 0,
+      thick = 0.30, aspect = 0.72, clumps = 6, seed = 7, coreEnd = 0.88, tipFlick = 0.5,
+      stiff = [0.97, 0.40, 0.18, 0.08, 0.035]
+    }) {
+      const rng = mulberry32(seed);
+      const SEG = 30;
+      const axis = integrateTailAxis(start, T0, length * R, SEG, { steer, steerAmount, bendAxis, bend });
+      const frames = tailFrames(axis);
+      const sample = makeAxisSampler(axis, frames);
+      const radiusAt = (t) => (t <= coreEnd ? thick * R * sampleProfile(TAIL_PROFILE, t / coreEnd) : 0);
+
+      const parts = [buildTailCore(sample, radiusAt, { aspect, end: coreEnd })];
+      for (let k = 0; k < clumps; k++) {
+        parts.push(buildTailClump(sample, radiusAt, {
+          t0: 0.03 + rng() * 0.18,
+          t1: 0.80 + rng() * 0.07,
+          angCenter: (k / clumps) * Math.PI * 2 + (rng() - 0.5) * 0.5,
+          angSpan: (Math.PI * 2 / clumps) * (1.8 + rng() * 0.5),
+          lift: thick * R * (0.14 + rng() * 0.10),
+          layer: thick * R * (0.04 + 0.02 * (k % 3)),
+          flick: thick * R * 0.16 * tipFlick * (k % 2 ? 1 : -1),
+          aspect
+        }));
+      }
+      const spines = [{
+        pts: [0, 8, 15, 23, 30].map((i) => axis.pts[i].clone()),
+        stiff: stiff.slice()
+      }];
+      return { parts, spines };
+    }
+
+    // Combed clumps running from the skull toward a tie point
+    function buildGatherClumps(R, rng, tieDir, { count = 18, sideSign = 0 } = {}) {
+      const geos = [];
+      for (let g = 0; g < count; g++) {
+        let az;
+        if (sideSign === 0) az = (g / count) * Math.PI * 2 + (rng() - 0.5) * 0.15;
+        else az = sideSign * (0.25 + (g / count) * (Math.PI - 0.35)) + (rng() - 0.5) * 0.14;
+        const maxPhi = hairlinePhi(az);
+        const phi = maxPhi * (0.35 + rng() * 0.6);
+        const rootDir = sphereDir(phi, az);
+        if (rootDir.dot(tieDir) > 0.97) continue;
+
+        const pts = [], hints = [], hw = [], ht = [];
+        const segs = 10;
+        const wRoot = R * (0.12 + rng() * 0.03);
+        for (let i = 0; i <= segs; i++) {
+          const t = i / segs;
+          const d = rootDir.clone().lerp(tieDir, Math.pow(t, 0.9)).normalize();
+          pts.push(d.clone().multiplyScalar(R * (1.03 + 0.035 * Math.sin(Math.PI * t))));
+          hints.push(d.clone());
+          const w = Math.max(0.012 * R, THREE.MathUtils.lerp(wRoot, wRoot * 0.42, t));
+          hw.push(w);
+          ht.push(w * 0.3);
+        }
+        geos.push(sweepStrip(pts, hints, hw, ht));
+      }
+      return geos;
+    }
+
+    function makeTie(center, normal, radius) {
+      const g = new THREE.TorusGeometry(radius, radius * 0.34, 10, 24);
+      g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal.clone().normalize()));
+      g.translate(center.x, center.y, center.z);
+      return g;
+    }
+
+    // Ribbon bow: two flattened loops + a knot, facing along `normal`
+    function makeBow(center, normal, size, sideHint = new THREE.Vector3(1, 0, 0)) {
+      const n = normal.clone().normalize();
+      const side = sideHint.clone().addScaledVector(n, -sideHint.dot(n)).normalize();
+      const xAxis = new THREE.Vector3().crossVectors(side, n).normalize();
+      const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAxis, side, n));
+      const geos = [];
+      for (const sgn of [-1, 1]) {
+        const g = new THREE.ConeGeometry(size * 0.52, size * 1.05, 4, 1);
+        g.rotateY(Math.PI / 4);
+        g.translate(0, sgn * size * 0.5, 0);
+        g.applyMatrix4(new THREE.Matrix4().makeRotationX(sgn * 0.28));
+        g.applyMatrix4(new THREE.Matrix4().compose(center, q, new THREE.Vector3(1, 1, 0.36)));
+        geos.push(g);
+      }
+      const knot = new THREE.SphereGeometry(size * 0.2, 12, 8);
+      knot.translate(center.x, center.y, center.z);
+      geos.push(knot);
+      return mergeGeometries(geos, false);
+    }
+
+    // ========================================================================
+    // 7. HIGH PONYTAIL — solid arcing tail from a crown tie
+    // ========================================================================
+    function buildPonytail(R = 1.0, opts = {}) {
+      const {
+        seed = 5, tieHeight = 0.46, length = 2.6, thick = 0.30, droop = 3.6, clumps = 6, gather = 18,
+        bangLength = 0.72, bangHug = 0.75, curl = 0.75, tipFlick = 0.35
+      } = opts;
+
+      const rng = mulberry32(seed);
+      const parts = [buildCap(R)];
+
+      const tieDir = new THREE.Vector3(0, tieHeight, -Math.sqrt(Math.max(0.01, 1 - tieHeight * tieHeight))).normalize();
+      const tie = tieDir.clone().multiplyScalar(R * 1.04);
+      parts.push(...buildGatherClumps(R, rng, tieDir, { count: gather }));
+      parts.push(...buildForeheadHuggingFringe(R, rng, {
+        fringeCount: 7, fringePartAz: -0.15, bangLength, bangHug,
+        halfWidthBase: 0.15, curlStrength: curl, tipFlickOut: tipFlick
+      }));
+
+      const T0 = new THREE.Vector3(0, 0.78, -0.63).normalize();
+      const tail = buildTail(R, {
+        start: tie.clone().addScaledVector(T0, -0.06 * R),
+        T0, length, thick, clumps, seed, tipFlick, aspect: 0.80,
+        steer: new THREE.Vector3(0, -1, -0.06).normalize(), steerAmount: droop
+      });
+      parts.push(...tail.parts);
+
+      const ties = [makeTie(tie.clone().addScaledVector(T0, 0.03 * R), T0, thick * R * 0.62 + 0.05 * R)];
+      return { hair: mergeGeometries(parts, false), ties, spines: tail.spines };
+    }
+
+    // ========================================================================
+    // 8. SIDE PONYTAIL — hair swept to one side, tail hangs past the ear
+    // ========================================================================
+    function buildSidePony(R = 1.0, opts = {}) {
+      const {
+        seed = 31, length = 2.1, thick = 0.27, droop = 2.8, clumps = 6, gather = 14,
+        bangLength = 0.78, bangHug = 0.75, curl = 0.8, tipFlick = 0.35
+      } = opts;
+
+      const rng = mulberry32(seed);
+      const parts = [buildCap(R)];
+
+      const tieDir = new THREE.Vector3(0.82, 0.40, -0.41).normalize();
+      const tie = tieDir.clone().multiplyScalar(R * 1.04);
+      parts.push(...buildGatherClumps(R, rng, tieDir, { count: gather, sideSign: 1 }));
+      // Loose hair on the other side is combed back toward the nape
+      parts.push(...buildGatherClumps(R, rng, new THREE.Vector3(-0.25, -0.12, -0.96).normalize(), { count: Math.round(gather * 0.6), sideSign: -1 }));
+      parts.push(...buildForeheadHuggingFringe(R, rng, {
+        fringeCount: 8, fringePartAz: -0.35, bangLength, bangHug,
+        halfWidthBase: 0.15, curlStrength: curl, tipFlickOut: tipFlick
+      }));
+
+      const T0 = new THREE.Vector3(0.72, 0.60, -0.34).normalize();
+      const tail = buildTail(R, {
+        start: tie.clone().addScaledVector(T0, -0.06 * R),
+        T0, length, thick, clumps, seed, tipFlick,
+        steer: new THREE.Vector3(0.16, -1, -0.10).normalize(), steerAmount: droop
+      });
+      parts.push(...tail.parts);
+
+      const ties = [makeTie(tie.clone().addScaledVector(T0, 0.03 * R), T0, thick * R * 0.62 + 0.05 * R)];
+      return { hair: mergeGeometries(parts, false), ties, spines: tail.spines };
+    }
+
+    // ========================================================================
+    // 9. TWIN-TAILS — two independent solid tails + scrunchies + bows
+    // ========================================================================
+    function buildTwinTails(R = 1.0, opts = {}) {
+      const {
+        seed = 19, length = 2.5, thick = 0.22, droop = 3.8, sway = 0.6, clumps = 6, gather = 13,
+        bangLength = 0.75, bangHug = 0.76, curl = 0.80, tipFlick = 0.35
+      } = opts;
+
+      const rng = mulberry32(seed);
+      const parts = [buildCap(R)];
+      const ties = [], spines = [];
+
+      parts.push(...buildForeheadHuggingFringe(R, rng, {
+        fringeCount: 8, fringePartAz: 0.0, bangLength, bangHug,
+        halfWidthBase: 0.15, curlStrength: curl, tipFlickOut: tipFlick
+      }));
+
+      for (const sgn of [-1, 1]) {
+        const tieDir = new THREE.Vector3(sgn * 0.64, 0.44, -0.63).normalize();
+        const tie = tieDir.clone().multiplyScalar(R * 1.04);
+        parts.push(...buildGatherClumps(R, rng, tieDir, { count: gather, sideSign: sgn }));
+
+        const T0 = new THREE.Vector3(sgn * 0.42, 0.72, -0.55).normalize();
+        const tail = buildTail(R, {
+          start: tie.clone().addScaledVector(T0, -0.06 * R),
+          T0, length, thick, clumps, seed: seed + sgn * 7, tipFlick, aspect: 0.88,
+          steer: new THREE.Vector3(sgn * 0.10, -1, -0.02).normalize(), steerAmount: droop,
+          bendAxis: new THREE.Vector3(0, 0, 1), bend: -sgn * sway
+        });
+        parts.push(...tail.parts);
+        spines.push(...tail.spines);
+
+        ties.push(makeTie(tie.clone().addScaledVector(T0, 0.03 * R), T0, thick * R * 0.62 + 0.05 * R));
+        ties.push(makeBow(tie.clone().addScaledVector(T0, 0.10 * R), T0, 0.26 * R, new THREE.Vector3(0, 1, 0)));
+      }
+
+      return { hair: mergeGeometries(parts, false), ties, spines };
+    }
+
+    // ========================================================================
+    // 10. DRILL RINGLETS — "ojou-sama" spiral ribbons wound on a solid cone
+    // ========================================================================
+    function buildDrillTails(R = 1.0, opts = {}) {
+      const {
+        seed = 73, length = 2.0, thick = 0.25, turns = 5,
+        bangLength = 0.74, bangHug = 0.76
+      } = opts;
+
+      const rng = mulberry32(seed);
+      const parts = [buildCap(R)];
+      const ties = [], spines = [];
+
+      parts.push(...buildForeheadHuggingFringe(R, rng, {
+        fringeCount: 8, fringePartAz: 0.0, partSweep: 0.5, bangLength, bangHug,
+        halfWidthBase: 0.15, curlStrength: 0.5, tipFlickOut: 0.25
+      }));
+
+      // Cone profile: thin at the tie, fat a third of the way down, needle tip
+      const rC = (s) => Math.pow(Math.max(0, s), 0.5) * Math.pow(Math.max(0, 1 - s), 0.6) / 0.452;
+
+      for (const sgn of [-1, 1]) {
+        const tieDir = new THREE.Vector3(sgn * 0.72, 0.46, -0.52).normalize();
+        const tie = tieDir.clone().multiplyScalar(R * 1.04);
+        parts.push(...buildGatherClumps(R, rng, tieDir, { count: 13, sideSign: sgn }));
+
+        const T0 = new THREE.Vector3(sgn * 0.55, -0.25, -0.35).normalize();
+        const axis = integrateTailAxis(tie.clone(), T0, length * R, 30, {
+          steer: new THREE.Vector3(sgn * 0.06, -1, -0.05).normalize(), steerAmount: 2.4
+        });
+        const frames = tailFrames(axis);
+        const sample = makeAxisSampler(axis, frames);
+
+        parts.push(buildTailCore(sample, (t) => thick * R * 0.90 * rC(t), { aspect: 0.86, end: 1.0 }));
+
+        const N = 170, pts = [], hints = [], hw = [], ht = [];
+        const pitch = (length * R) / turns;
+        for (let i = 0; i <= N; i++) {
+          const s = i / N;
+          const f = sample(s);
+          const r = thick * R * rC(s);
+          const th = s * turns * Math.PI * 2 * sgn + 0.6;
+          const radial = f.wide.clone().multiplyScalar(Math.cos(th)).addScaledVector(f.thin, Math.sin(th) * 0.9).normalize();
+          pts.push(f.p.clone().addScaledVector(radial, r));
+          hints.push(radial);
+          hw.push(pitch * 0.44 * (0.30 + 0.70 * (1 - sstep(0.62, 1, s))) * (0.86 + 0.14 * Math.sin(s * Math.PI)));
+          ht.push(0.036 * R * (0.35 + 0.65 * (1 - sstep(0.72, 1, s))));
+        }
+        parts.push(sweepStrip(pts, hints, hw, ht, { radial: 8, flattenInner: 0.5 }));
+
+        spines.push({ pts: [0, 10, 20, 30].map((i) => axis.pts[i].clone()), stiff: [0.97, 0.50, 0.25, 0.10] });
+        ties.push(makeTie(tie.clone().addScaledVector(T0, 0.03 * R), T0, 0.13 * R));
+        ties.push(makeBow(tie.clone().addScaledVector(T0, 0.09 * R), T0, 0.24 * R, new THREE.Vector3(0, 1, 0)));
+      }
+
+      return { hair: mergeGeometries(parts, false), ties, spines };
+    }
+
+    // ========================================================================
+    // 11. BRAID — alternating tilted plaits down a hanging axis
+    // ========================================================================
+    function buildBraid(R = 1.0, opts = {}) {
+      const { seed = 53, length = 2.0, thick = 1.0, bangLength = 0.74, bangHug = 0.76 } = opts;
+
+      const rng = mulberry32(seed);
+      const parts = [buildCap(R)];
+
+      const napeDir = new THREE.Vector3(0, -0.16, -0.99).normalize();
+      const nape = napeDir.clone().multiplyScalar(R * 1.03);
+      parts.push(...buildGatherClumps(R, rng, napeDir, { count: 22 }));
+      parts.push(...buildForeheadHuggingFringe(R, rng, {
+        fringeCount: 8, fringePartAz: 0.0, partSweep: 0.6, bangLength, bangHug,
+        halfWidthBase: 0.15, curlStrength: 0.45, tipFlickOut: 0.2
+      }));
+
+      const axis = integrateTailAxis(nape.clone(), new THREE.Vector3(0, -0.30, -0.95).normalize(), length * R, 24, {
+        steer: new THREE.Vector3(0, -1, 0), steerAmount: 2.2
+      });
+      const sample = makeAxisSampler(axis, tailFrames(axis));
+
+      // Continuous strand under the lobes so no background shows between plaits
+      parts.push(buildTailCore(sample, (t) => 0.150 * thick * R * Math.pow(1 - t, 0.42), {
+        aspect: 0.84, end: 0.97, segs: 26, radial: 10
+      }));
+
+      const nP = 10;
+      for (let k = 0; k < nP; k++) {
+        const s = (k + 0.55) / (nP + 0.3);
+        const f = sample(s);
+        const size = THREE.MathUtils.lerp(1.0, 0.40, s) * thick * R;
+        const side = k % 2 ? 1 : -1;
+        const g = new THREE.SphereGeometry(1, 18, 12);
+        g.scale(0.225 * size, 0.170 * size, 0.150 * size);
+        g.rotateZ(side * 0.62);
+        g.rotateX(side * 0.18);
+        g.translate(f.p.x + side * 0.055 * size, f.p.y, f.p.z);
+        parts.push(g);
+      }
+
+      // Tuft poking out of the end tie
+      const end = sample(1.0);
+      const tuft = new THREE.SphereGeometry(1, 16, 12);
+      tuft.scale(0.105 * R, 0.24 * R, 0.095 * R);
+      tuft.translate(end.p.x, end.p.y - 0.14 * R, end.p.z);
+      parts.push(tuft);
+
+      const tieP = sample(0.95);
+      const ties = [makeTie(tieP.p, tieP.T, 0.105 * R)];
+      const spines = [{ pts: [0, 8, 16, 24].map((i) => axis.pts[i].clone()), stiff: [0.97, 0.50, 0.22, 0.09] }];
+
+      return { hair: mergeGeometries(parts, false), ties, spines };
+    }
+
+    // ========================================================================
+    // 12. MESSY BUN — topknot sphere cluster + loose wisps
+    // ========================================================================
+    function buildWisp(origin, center, dir, len, R) {
+      const segs = 7;
+      const T = dir.clone().normalize();
+      const axis = perpTo(T);
+      let p = origin.clone();
+      const pts = [], hints = [], hw = [], ht = [];
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        pts.push(p.clone());
+        hints.push(p.clone().sub(center).normalize());
+        const w = Math.max(0.004 * R, 0.055 * R * Math.pow(1 - t, 0.9));
+        hw.push(w);
+        ht.push(w * 0.3);
+        T.applyAxisAngle(axis, 0.30);
+        p = p.clone().addScaledVector(T, len / segs);
+      }
+      return sweepStrip(pts, hints, hw, ht);
+    }
+
+    function buildMessyBun(R = 1.0, opts = {}) {
+      const { seed = 61, size = 1.0, wisps = 8, bangLength = 0.72, bangHug = 0.76, curl = 0.75 } = opts;
+
+      const rng = mulberry32(seed);
+      const parts = [buildCap(R)];
+
+      const tieDir = new THREE.Vector3(0, 0.78, -0.63).normalize();
+      const tie = tieDir.clone().multiplyScalar(R * 1.04);
+      parts.push(...buildGatherClumps(R, rng, tieDir, { count: 18 }));
+      parts.push(...buildForeheadHuggingFringe(R, rng, {
+        fringeCount: 8, fringePartAz: 0.1, bangLength, bangHug,
+        halfWidthBase: 0.15, curlStrength: curl, tipFlickOut: 0.35
+      }));
+
+      const c = tie.clone().addScaledVector(tieDir, 0.24 * R * size);
+      const s = 0.38 * R * size;
+      [[0, 0, 0, 1], [0.52, 0.16, 0.10, 0.66], [-0.46, -0.10, 0.26, 0.62], [0.10, 0.42, -0.30, 0.52], [-0.08, -0.38, -0.16, 0.48]].forEach(([x, y, z, k]) => {
+        const g = new THREE.SphereGeometry(s * k, 20, 14);
+        g.scale(1.06, 0.92, 1.0);
+        g.translate(c.x + x * s, c.y + y * s, c.z + z * s);
+        parts.push(g);
+      });
+
+      const wispN = Math.max(3, Math.round(wisps * 0.6));
+      for (let w = 0; w < wispN; w++) {
+        const dir = new THREE.Vector3(rng() * 2 - 1, rng() * 0.9 - 0.25, rng() * 1.6 - 1.0).normalize();
+        dir.lerp(perpTo(tieDir), 0.45).normalize();
+        parts.push(buildWisp(c.clone().addScaledVector(dir, s * 0.88), c, dir, (0.18 + rng() * 0.24) * R, R));
+      }
+
+      const ties = [makeTie(tie.clone().addScaledVector(tieDir, 0.03 * R), tieDir, 0.17 * R * size)];
+      const spines = [{
+        pts: [tie.clone(), c.clone(), c.clone().addScaledVector(tieDir, s * 1.1)],
+        stiff: [0.97, 0.50, 0.20]
+      }];
+      return { hair: mergeGeometries(parts, false), ties, spines };
+    }
+
+    // ========================================================================
+    // 13. AHOGE — single springy cowlick for the pixie cut
+    // ========================================================================
+    function buildAhoge(R = 1.0) {
+      const pts = [
+        new THREE.Vector3(0.04, 1.01, 0.12), new THREE.Vector3(0.15, 1.25, 0.06),
+        new THREE.Vector3(0.10, 1.47, -0.06), new THREE.Vector3(-0.10, 1.57, -0.10),
+        new THREE.Vector3(-0.25, 1.45, 0.02), new THREE.Vector3(-0.15, 1.34, 0.12)
+      ].map((p) => p.multiplyScalar(R));
+      const w = [0.075, 0.068, 0.056, 0.040, 0.022, 0.004];
+      const th = [0.040, 0.036, 0.030, 0.020, 0.012, 0.003];
+      const geo = createSculptedClump(pts, w.map((x) => x * R), th.map((x) => x * R), { lengthSegs: 30, radialSegs: 10 });
+      return { geo, spines: [{ pts: [pts[0], pts[2], pts[4], pts[5]], stiff: [0.97, 0.30, 0.10, 0.04] }] };
+    }
+
+    // ========================================================================
+    // 14. SHELL BUILDER — double-sided sheet with closed border (for long hair)
+    // ========================================================================
+    function buildShell(fn, nu, nv, thick, hint) {
+      const W = nu + 1;
+      const G = [], N = [];
+      for (let i = 0; i <= nv; i++) {
+        const row = [];
+        for (let j = 0; j <= nu; j++) row.push(fn(j / nu, i / nv));
+        G.push(row);
+        N.push([]);
+      }
+      const du = new THREE.Vector3(), dv = new THREE.Vector3();
+      for (let i = 0; i <= nv; i++) {
+        for (let j = 0; j <= nu; j++) {
+          du.subVectors(G[i][Math.min(nu, j + 1)], G[i][Math.max(0, j - 1)]);
+          dv.subVectors(G[Math.min(nv, i + 1)][j], G[Math.max(0, i - 1)][j]);
+          const n = new THREE.Vector3().crossVectors(du, dv);
+          if (n.lengthSq() < 1e-10) n.set(0, 0, -1);
+          N[i].push(n.normalize());
+        }
+      }
+      const mi = nv >> 1, mj = nu >> 1;
+      const flip = N[mi][mj].dot(hint(G[mi][mj])) < 0;
+      if (flip) for (let i = 0; i <= nv; i++) for (let j = 0; j <= nu; j++) N[i][j].negate();
+
+      const pos = [], uvs = [], idx = [];
+      const half = thick * 0.5;
+      for (let pass = 0; pass < 2; pass++) {
+        const sgn = pass === 0 ? 1 : -1;
+        for (let i = 0; i <= nv; i++) {
+          for (let j = 0; j <= nu; j++) {
+            const p = G[i][j], n = N[i][j];
+            pos.push(p.x + n.x * half * sgn, p.y + n.y * half * sgn, p.z + n.z * half * sgn);
+            uvs.push(j / nu, i / nv);
+          }
+        }
+      }
+      const inner = W * (nv + 1);
+
+      const pushQuad = (a, b, c, d, wx, wy, wz) => {
+        const ax = pos[a * 3], ay = pos[a * 3 + 1], az = pos[a * 3 + 2];
+        const ux = pos[b * 3] - ax, uy = pos[b * 3 + 1] - ay, uz = pos[b * 3 + 2] - az;
+        const vx = pos[c * 3] - ax, vy = pos[c * 3 + 1] - ay, vz = pos[c * 3 + 2] - az;
+        const dot = (uy * vz - uz * vy) * wx + (uz * vx - ux * vz) * wy + (ux * vy - uy * vx) * wz;
+        if (dot >= 0) idx.push(a, b, d, b, c, d);
+        else idx.push(a, d, b, b, d, c);
+      };
+
+      for (let i = 0; i < nv; i++) {
+        for (let j = 0; j < nu; j++) {
+          const a = i * W + j, b = (i + 1) * W + j, c = b + 1, d = a + 1;
+          const n = N[i][j];
+          pushQuad(a, b, c, d, n.x, n.y, n.z);
+          pushQuad(inner + a, inner + b, inner + c, inner + d, -n.x, -n.y, -n.z);
+        }
+      }
+      const away = new THREE.Vector3();
+      for (let j = 0; j < nu; j++) {
+        away.subVectors(G[0][j], G[1][j]);
+        pushQuad(j, j + 1, inner + j + 1, inner + j, away.x, away.y, away.z);
+        away.subVectors(G[nv][j], G[nv - 1][j]);
+        const a = nv * W + j;
+        pushQuad(a, a + 1, inner + a + 1, inner + a, away.x, away.y, away.z);
+      }
+      for (let i = 0; i < nv; i++) {
+        away.subVectors(G[i][0], G[i][1]);
+        const a = i * W;
+        pushQuad(a, a + W, inner + a + W, inner + a, away.x, away.y, away.z);
+        away.subVectors(G[i][nu], G[i][nu - 1]);
+        const b = i * W + nu;
+        pushQuad(b, b + W, inner + b + W, inner + b, away.x, away.y, away.z);
+      }
+
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      return g;
+    }
+
+    // ========================================================================
+    // 15. HIME LONG — blunt bangs, cheek locks, long draped back sheet
+    // ========================================================================
+    function buildHimeLong(R = 1.0, opts = {}) {
+      const { seed = 41, length = 1.9, flare = 1.0, bangLength = 0.60, bangHug = 0.82 } = opts;
+
+      const rng = mulberry32(seed);
+      const parts = [buildCap(R, 44, 18)];
+
+      const OPEN = 0.92, hemN = 11, capT = 0.24;
+      const surf = (u, v) => {
+        const az = OPEN + u * (Math.PI * 2 - OPEN * 2);
+        const phiMax = hairlinePhi(az, 0.27, 0.80);
+        if (v < capT) {
+          const phi = THREE.MathUtils.lerp(phiMax * 0.40, phiMax, v / capT);
+          return sphereDir(phi, az).multiplyScalar(R * 1.035);
+        }
+        const k = (v - capT) / (1 - capT);
+        const rim = sphereDir(phiMax, az).multiplyScalar(R * 1.035);
+        const zig = Math.abs((((u * hemN * 2) % 2) + 2) % 2 - 1);
+        const drop = length * R * (1 - 0.035 * zig);
+        const lat = THREE.MathUtils.lerp(1.0, 0.86, sstep(0, 0.6, k)) + flare * 0.14 * k * k;
+        return new THREE.Vector3(rim.x * lat, rim.y - drop * k, rim.z * lat - 0.22 * R * sstep(0, 1, k));
+      };
+      parts.push(buildShell(surf, 64, 34, 0.06 * R, (p) => new THREE.Vector3(p.x, 0, p.z)));
+
+      // Strand ridges laid over the sheet so it reads as combed hair, not a wig shell
+      const ridges = 10;
+      for (let i = 0; i < ridges; i++) {
+        const u = (i + 0.5) / ridges;
+        const az = OPEN + u * (Math.PI * 2 - OPEN * 2);
+        const phiMax = hairlinePhi(az, 0.27, 0.80);
+        const rim = sphereDir(phiMax, az).multiplyScalar(R * 1.045);
+        const out = new THREE.Vector3(rim.x, 0, rim.z).normalize();
+        const drop = length * R * (0.80 + rng() * 0.20) * 0.72;
+        const lat = 1.0 + flare * 0.14;
+        const pts = [], w = [], th = [];
+        for (let k = 0; k < 5; k++) {
+          const t = k / 4;
+          const sway = Math.sin(t * Math.PI) * (rng() - 0.5) * 0.05 * R;
+          const spread = 1 + (lat - 1) * t * t;
+          pts.push(new THREE.Vector3(
+            rim.x * spread + out.x * 0.052 * R + sway,
+            rim.y - drop * t,
+            rim.z * spread - 0.22 * R * t * t + out.z * 0.052 * R
+          ));
+          const taper = Math.pow(1 - t, 0.25);
+          w.push(0.115 * R * (0.72 + 0.28 * taper) * taper + 0.060 * R);
+          th.push(0.040 * R * taper + 0.016 * R);
+        }
+        parts.push(createSculptedClump(pts, w, th, { lengthSegs: 18, radialSegs: 8, edgeCrease: 0.12 }));
+      }
+
+      // Comb lines over the crown so the cap isn't a bare dome
+      for (let i = 0; i < 9; i++) {
+        const az = OPEN + ((i + 0.5) / 9) * (Math.PI * 2 - OPEN * 2) + (rng() - 0.5) * 0.06;
+        const phiMax = hairlinePhi(az, 0.27, 0.80);
+        const pts = [], w = [], th = [];
+        for (let k = 0; k < 5; k++) {
+          const t = k / 4;
+          const phi = THREE.MathUtils.lerp(0.17, phiMax * 0.99, t);
+          const drift = (rng() - 0.5) * 0.05;
+          pts.push(sphereDir(phi, az + drift).multiplyScalar(R * (1.038 + 0.012 * t)));
+          const taper = Math.sin(Math.PI * (0.12 + 0.88 * t));
+          w.push(0.085 * R * (0.45 + 0.55 * taper) + 0.006 * R);
+          th.push(0.026 * R * taper + 0.003 * R);
+        }
+        parts.push(createSculptedClump(pts, w, th, { lengthSegs: 16, radialSegs: 8, edgeCrease: 0.10 }));
+      }
+
+      parts.push(...buildForeheadHuggingFringe(R, rng, {
+        fringeCount: 11, fringePartAz: 0.0, partSweep: 0.25, bangLength, bangHug,
+        halfWidthBase: 0.135, curlStrength: 0.22, tipFlickOut: 0.12
+      }));
+
+      // Straight cheek-length side locks
+      for (const sgn of [-1, 1]) {
+        parts.push(createSculptedClump(
+          [
+            new THREE.Vector3(sgn * 0.12 * R, 0.97 * R, 0.24 * R),
+            new THREE.Vector3(sgn * 0.56 * R, 0.80 * R, 0.60 * R),
+            new THREE.Vector3(sgn * 0.88 * R, 0.30 * R, 0.68 * R),
+            new THREE.Vector3(sgn * 0.92 * R, -0.40 * R, 0.64 * R),
+            new THREE.Vector3(sgn * 0.88 * R, -1.05 * R, 0.58 * R),
+            new THREE.Vector3(sgn * 0.82 * R, -1.38 * R, 0.54 * R)
+          ],
+          [0.14 * R, 0.22 * R, 0.22 * R, 0.20 * R, 0.14 * R, 0.012 * R],
+          [0.07 * R, 0.10 * R, 0.10 * R, 0.09 * R, 0.06 * R, 0.01 * R],
+          { lengthSegs: 26, radialSegs: 12, edgeCrease: 0.15 }
+        ));
+      }
+
+      const spines = [
+        { pts: [new THREE.Vector3(0, 0.6, -0.95), new THREE.Vector3(0, -0.3, -1.05), new THREE.Vector3(0, -1.2, -1.15), new THREE.Vector3(0, -2.0, -1.10)].map((p) => p.multiplyScalar(R)), stiff: [0.92, 0.40, 0.16, 0.06] }
+      ];
+      for (const sgn of [-1, 1]) {
+        spines.push({
+          pts: [new THREE.Vector3(sgn * 0.7, 0.4, -0.75), new THREE.Vector3(sgn * 0.78, -0.4, -0.80), new THREE.Vector3(sgn * 0.8, -1.2, -0.85), new THREE.Vector3(sgn * 0.78, -1.9, -0.80)].map((p) => p.multiplyScalar(R)),
+          stiff: [0.92, 0.38, 0.15, 0.06]
+        });
+        spines.push({
+          pts: [new THREE.Vector3(sgn * 0.55, 0.8, 0.62), new THREE.Vector3(sgn * 0.88, 0.1, 0.68), new THREE.Vector3(sgn * 0.84, -1.0, 0.60)].map((p) => p.multiplyScalar(R)),
+          stiff: [0.92, 0.36, 0.12]
+        });
+      }
+
+      return { hair: mergeGeometries(parts, false), ties: [], spines };
+    }
+
+
+    // ========================================================================
+    // 8. HAIRSTYLE 5: MESSY TOUSLED (SHORTER WIDER CURLY BLADES + CHOPPY BANGS)
+    // ========================================================================
+    function buildMessyTousledHair(R = 1.0, opts = {}) {
+      const {
+        seed = 27,
+        count = 135,
+        sweepAmount = 0.45,
+        gravityAmount = 0.65,
+        curl = 1.35,
+        tipFlick = 0.65,
+        bangLength = 0.76,
+        bangHug = 0.74
+      } = opts;
+
+      const rng = mulberry32(seed);
+      const parts = [buildCap(R)];
+      const golden = Math.PI * (3 - Math.sqrt(5));
+      const down = new THREE.Vector3(0, -1, 0);
+      const whorl = new THREE.Vector3(-0.22, 0.96, -0.18).normalize();
+      const sweep = new THREE.Vector3(0.15, -0.1, -0.95).normalize();
+
+      for (let i = 0; i < count; i++) {
+        const y = 1 - (i / (count - 1)) * 1.62;
+        const phi0 = Math.acos(THREE.MathUtils.clamp(y, -1, 1));
+        const az = i * golden;
+        const phi = phi0 + (rng() - 0.5) * 0.15;
+        const azJ = az + (rng() - 0.5) * 0.25;
+
+        const azN = ((azJ % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+        const maxPhi = hairlinePhi(azN, 0.28, 0.74);
+        if (phi > maxPhi) continue;
+
+        const u = sphereDir(phi, azJ);
+        const v = THREE.MathUtils.clamp(phi / maxPhi, 0, 1);
+
+        const away = tangentProject(u.clone().sub(whorl), u);
+        if (away.lengthSq() < 1e-6) away.copy(perpTo(u));
+        away.normalize();
+        const comb = tangentProject(sweep, u);
+        const grav = tangentProject(down, u);
+        const aim = away.multiplyScalar(0.85)
+          .addScaledVector(comb, sweepAmount)
+          .addScaledVector(grav, gravityAmount * (0.4 + 0.6 * v));
+        // Stronger multi-directional tousled wobble
+        aim.add(perpTo(u).applyAxisAngle(u, rng() * 6.283).multiplyScalar(0.72));
+
+        const length = R * THREE.MathUtils.lerp(0.45, 0.85, rng());
+        const sgn = rng() < 0.5 ? 1 : -1;
+
+        parts.push(makeBlade(u, aim, R, {
+          length,
+          halfWidth: R * (0.18 + rng() * 0.08),
+          lift: THREE.MathUtils.lerp(0.55, 0.22, v) + (rng() - 0.5) * 0.22,
+          yaw: sgn * curl * (0.6 + rng() * 0.8),
+          tipPitch: tipFlick * (0.3 + rng() * 0.9),
+          taper: 0.85
+        }));
+      }
+
+      // Layered forehead-hugging choppy bangs
+      parts.push(...buildForeheadHuggingFringe(R, rng, {
+        fringeCount: 11,
+        fringePartAz: 0.12,
+        bangLength,
+        bangHug,
+        halfWidthBase: 0.16,
+        curlStrength: curl * 0.85,
+        tipFlickOut: tipFlick * 0.55
+      }));
+
+      return mergeGeometries(parts, false);
+    }
+
+    // ========================================================================
+    // 9. CLEAN 2-TONE CEL SHADER + ROOT-TO-TIP TAPERED OUTLINE SHADER
+    // ========================================================================
+    function createAnimeHairMaterials(baseHex = '#F6D21B', shadowHex = '#D9A400', outlineHex = '#1c1a1f') {
+      const hairMat = new THREE.ShaderMaterial({
+        uniforms: {
+          uBaseColor:   { value: new THREE.Color(baseHex) },
+          uShadowColor: { value: new THREE.Color(shadowHex) },
+          uLightDir:    { value: new THREE.Vector3(0.45, 0.82, 0.55).normalize() },
+          uRootDark:    { value: 0.50 }
+        },
+        vertexShader: /* glsl */`
+          varying vec3 vNormalW;
+          varying vec2 vUv;
+          varying vec3 vPosLocal;
+          void main() {
+            vUv = uv;
+            vPosLocal = position;
+            vNormalW = normalize(mat3(modelMatrix) * normal);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */`
+          uniform vec3 uBaseColor, uShadowColor, uLightDir;
+          uniform float uRootDark;
+          varying vec3 vNormalW;
+          varying vec2 vUv;
+          varying vec3 vPosLocal;
+          void main() {
+            vec3 N = normalize(vNormalW);
+            float ndl = dot(N, normalize(uLightDir));
+            float rootAO = (1.0 - smoothstep(0.0, 0.45, vUv.y)) * uRootDark;
+            float underside = smoothstep(0.40, -0.85, vPosLocal.y) * 0.25;
+            float cel = smoothstep(-0.14, -0.02, ndl - rootAO - underside);
+            vec3 col = mix(uShadowColor, uBaseColor, cel);
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `
+      });
+
+      const outlineMat = new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        polygonOffset: true,
+        polygonOffsetFactor: 1.2,
+        polygonOffsetUnits: 1.5,
+        uniforms: {
+          uOutlineColor: { value: new THREE.Color(outlineHex) },
+          uThickness:    { value: 0.022 }
+        },
+        vertexShader: /* glsl */`
+          uniform float uThickness;
+          void main() {
+            float taper = mix(1.0, 0.35, clamp(uv.y, 0.0, 1.0));
+            vec3 p = position + normal * uThickness * taper;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */`
+          uniform vec3 uOutlineColor;
+          void main() { gl_FragColor = vec4(uOutlineColor, 1.0); }
+        `
+      });
+
+      return { hairMat, outlineMat };
+    }
+
+    // ========================================================================
+    // 16. MULTI-SPINE VERLET CAGE (segment-accurate: hair bends along a chain
+    //     instead of sliding sideways as one rigid block)
+    // ========================================================================
+    class HairVerletCage {
+      constructor(geometry, headRadius, spineDefs, mob, flex = 1.0) {
+        this.geometry = geometry;
+        this.R = headRadius;
+        this.mobMode = mob[0];
+        this.mobStart = mob[1] * headRadius;
+        this.mobRange = mob[2] * headRadius;
+        this.flex = flex;
+
+        const posAttr = geometry.attributes.position;
+        this.vertCount = posAttr.count;
+        this.restPositions = new Float32Array(posAttr.array);
+
+        this.nodeCount = 0;
+        this.spines = spineDefs.map((def) => {
+          const nodes = def.pts.map((p, idx) => ({
+            restLocal: p.clone(),
+            pos: p.clone(),
+            prev: p.clone(),
+            stiffness: def.stiff[idx]
+          }));
+          const restLengths = [];
+          for (let i = 0; i < nodes.length - 1; i++) {
+            restLengths.push(nodes[i].restLocal.distanceTo(nodes[i + 1].restLocal));
+          }
+          const offset = this.nodeCount;
+          this.nodeCount += nodes.length;
+          return { nodes, restLengths, offset };
+        });
+        this.nodeDelta = new Float32Array(this.nodeCount * 3);
+
+        // Skinning: each vertex follows the nearest point on its closest spines
+        const K = Math.min(3, this.spines.length);
+        this.K = K;
+        const n = this.vertCount;
+        this.infSpine = new Int16Array(n * K);
+        this.infSeg = new Int8Array(n * K);
+        this.infU = new Float32Array(n * K);
+        this.infW = new Float32Array(n * K);
+
+        const v = new THREE.Vector3(), ab = new THREE.Vector3(), ap = new THREE.Vector3();
+        const cand = [];
+        for (let i = 0; i < n; i++) {
+          v.fromArray(this.restPositions, i * 3);
+          cand.length = 0;
+          for (let s = 0; s < this.spines.length; s++) {
+            const nodes = this.spines[s].nodes;
+            let best = Infinity, bestSeg = 0, bestU = 0;
+            for (let k = 0; k < nodes.length - 1; k++) {
+              ab.subVectors(nodes[k + 1].restLocal, nodes[k].restLocal);
+              ap.subVectors(v, nodes[k].restLocal);
+              const u = THREE.MathUtils.clamp(ap.dot(ab) / Math.max(1e-9, ab.lengthSq()), 0, 1);
+              const d = ap.distanceToSquared(ab.multiplyScalar(u));
+              if (d < best) { best = d; bestSeg = k; bestU = u; }
+            }
+            cand.push([best, s, bestSeg, bestU]);
+          }
+          cand.sort((a, b) => a[0] - b[0]);
+          let sumW = 0;
+          for (let k = 0; k < K; k++) {
+            const c = cand[k];
+            const w = 1.0 / (Math.pow(c[0], 1.1) + 0.04);
+            this.infSpine[i * K + k] = c[1];
+            this.infSeg[i * K + k] = c[2];
+            this.infU[i * K + k] = c[3];
+            this.infW[i * K + k] = w;
+            sumW += w;
+          }
+          for (let k = 0; k < K; k++) this.infW[i * K + k] /= sumW;
+        }
+      }
+
+      resetToRest(headMatrix) {
+        for (const spine of this.spines) {
+          for (const n of spine.nodes) {
+            n.pos.copy(n.restLocal).applyMatrix4(headMatrix);
+            n.prev.copy(n.pos);
+          }
+        }
+        this.geometry.attributes.position.array.set(this.restPositions);
+        this.geometry.attributes.position.needsUpdate = true;
+        this.geometry.computeVertexNormals();
+      }
+
+      update(dt, headMatrix, headMatrixInverse, gravity = new THREE.Vector3(0, -8.5, 0), wind = new THREE.Vector3()) {
+        const clampedDt = Math.min(dt, 0.033);
+        const substeps = 2;
+        const h = clampedDt / substeps;
+        const targetW = new THREE.Vector3();
+        const diff = new THREE.Vector3();
+        const localP = new THREE.Vector3();
+        const flex = this.flex;
+
+        for (let step = 0; step < substeps; step++) {
+          for (const spine of this.spines) {
+            const nodes = spine.nodes;
+            for (let i = 0; i < nodes.length; i++) {
+              const n = nodes[i];
+              targetW.copy(n.restLocal).applyMatrix4(headMatrix);
+              if (i === 0) {
+                n.pos.copy(targetW);
+                n.prev.copy(targetW);
+                continue;
+              }
+              const vx = (n.pos.x - n.prev.x) * 0.89;
+              const vy = (n.pos.y - n.prev.y) * 0.89;
+              const vz = (n.pos.z - n.prev.z) * 0.89;
+              n.prev.copy(n.pos);
+              n.pos.x += vx + (gravity.x + wind.x) * h * h;
+              n.pos.y += vy + (gravity.y + wind.y) * h * h;
+              n.pos.z += vz + (gravity.z + wind.z) * h * h;
+
+              const stiff = THREE.MathUtils.clamp(1 - (1 - n.stiffness) * flex, 0.02, 1);
+              const pull = 1.0 - Math.pow(1.0 - stiff, h * 30.0);
+              n.pos.lerp(targetW, pull);
+            }
+
+            for (let pass = 0; pass < 2; pass++) {
+              for (let i = 0; i < nodes.length - 1; i++) {
+                const a = nodes[i];
+                const b = nodes[i + 1];
+                const restL = spine.restLengths[i];
+                diff.subVectors(b.pos, a.pos);
+                const d = diff.length();
+                if (d > 1e-6) {
+                  const err = (d - restL) / d;
+                  if (i === 0) {
+                    b.pos.addScaledVector(diff, -err);
+                  } else {
+                    a.pos.addScaledVector(diff, err * 0.25);
+                    b.pos.addScaledVector(diff, -err * 0.75);
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        // Node displacement per spine, in head-local space
+        for (const spine of this.spines) {
+          for (let k = 0; k < spine.nodes.length; k++) {
+            localP.copy(spine.nodes[k].pos).applyMatrix4(headMatrixInverse).sub(spine.nodes[k].restLocal);
+            const o = (spine.offset + k) * 3;
+            this.nodeDelta[o] = localP.x;
+            this.nodeDelta[o + 1] = localP.y;
+            this.nodeDelta[o + 2] = localP.z;
+          }
+        }
+
+        const posArr = this.geometry.attributes.position.array;
+        const minSkullR = this.R * 1.015;
+        const minSkullSq = minSkullR * minSkullR;
+        const K = this.K;
+        const delta = this.nodeDelta;
+        const skirt = this.mobMode === 'skirt';
+        const skirtTop = this.R * 1.05;
+
+        for (let i = 0; i < this.vertCount; i++) {
+          const idx3 = i * 3;
+          const rx = this.restPositions[idx3];
+          const ry = this.restPositions[idx3 + 1];
+          const rz = this.restPositions[idx3 + 2];
+
+          let mobility;
+          if (skirt) {
+            mobility = THREE.MathUtils.clamp((skirtTop - ry) / this.mobRange, 0.0, 1.0);
+          } else {
+            const dist = Math.sqrt(rx * rx + ry * ry + rz * rz);
+            mobility = THREE.MathUtils.clamp((dist - this.mobStart) / this.mobRange, 0.0, 1.0);
+          }
+          const mobWeight = mobility * mobility;
+
+          let dx = 0, dy = 0, dz = 0;
+          if (mobWeight > 0.0001) {
+            for (let k = 0; k < K; k++) {
+              const c = i * K + k;
+              const w = this.infW[c];
+              const sp = this.spines[this.infSpine[c]];
+              const o0 = (sp.offset + this.infSeg[c]) * 3;
+              const o1 = o0 + 3;
+              const u = this.infU[c];
+              dx += (delta[o0] + (delta[o1] - delta[o0]) * u) * w;
+              dy += (delta[o0 + 1] + (delta[o1 + 1] - delta[o0 + 1]) * u) * w;
+              dz += (delta[o0 + 2] + (delta[o1 + 2] - delta[o0 + 2]) * u) * w;
+            }
+          }
+
+          let nx = rx + dx * mobWeight;
+          let ny = ry + dy * mobWeight;
+          let nz = rz + dz * mobWeight;
+
+          const distSq = nx * nx + ny * ny + nz * nz;
+          if (distSq < minSkullSq && distSq > 1e-6) {
+            const scale = minSkullR / Math.sqrt(distSq);
+            nx *= scale;
+            ny *= scale;
+            nz *= scale;
+          }
+
+          posArr[idx3] = nx;
+          posArr[idx3 + 1] = ny;
+          posArr[idx3 + 2] = nz;
+        }
+
+        this.geometry.attributes.position.needsUpdate = true;
+        this.geometry.computeVertexNormals();
+      }
+    }
+
+    // ========================================================================
+    // 17. THREE.JS SCENE, CAMERA, ORBIT CONTROLS, STICKMAN BODY & HEAD
+    // ========================================================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x131722);
+    scene.fog = new THREE.FogExp2(0x131722, 0.018);
+
+    const camera = new THREE.PerspectiveCamera(35, window.innerWidth / window.innerHeight, 0.1, 100);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.target.set(0, -0.3, -0.3);
+    controls.minDistance = 2.2;
+    controls.maxDistance = 14;
+    controls.maxPolarAngle = Math.PI * 0.62;
+    controls.autoRotateSpeed = 1.1;
+
+    const gridHelper = new THREE.GridHelper(30, 40, 0x2d3748, 0x1d2432);
+    gridHelper.position.y = -5.05;
+    scene.add(gridHelper);
+
+    const shadowDisc = new THREE.Mesh(
+      new THREE.RingGeometry(0.0, 1.35, 48),
+      new THREE.MeshBasicMaterial({ color: 0x0b0e15, side: THREE.DoubleSide })
+    );
+    shadowDisc.rotation.x = -Math.PI / 2;
+    shadowDisc.position.y = -5.04;
+    scene.add(shadowDisc);
+
+    function attachSimpleOutline(mesh, thickness = 0.022, color = 0x1c1a1f) {
+      const outMat = new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        uniforms: {
+          uColor: { value: new THREE.Color(color) },
+          uThick: { value: thickness }
+        },
+        vertexShader: /* glsl */`
+          uniform float uThick;
+          void main() {
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position + normal * uThick, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */`
+          uniform vec3 uColor;
+          void main() { gl_FragColor = vec4(uColor, 1.0); }
+        `
+      });
+      const outMesh = new THREE.Mesh(mesh.geometry, outMat);
+      outMesh.renderOrder = -1;
+      mesh.add(outMesh);
+      return outMesh;
+    }
+
+    const HEAD_RADIUS = 1.0;
+
+    const characterRoot = new THREE.Group();
+    scene.add(characterRoot);
+
+    // --- Simple stickman body so long hair has something to hang past ---
+    const skinMat = new THREE.MeshBasicMaterial({ color: 0xfdf9f4 });
+    const inkMat = new THREE.MeshBasicMaterial({ color: 0x1c1a1f });
+    const UP = new THREE.Vector3(0, 1, 0);
+
+    const neckMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 0.44, 28), skinMat);
+    neckMesh.position.set(0, -1.0, -0.05);
+    attachSimpleOutline(neckMesh, 0.022);
+    characterRoot.add(neckMesh);
+
+    function addStick(a, b, radius = 0.06) {
+      const dir = new THREE.Vector3().subVectors(b, a);
+      const len = dir.length();
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len, 10), inkMat);
+      mesh.position.copy(a).addScaledVector(dir, 0.5);
+      mesh.quaternion.setFromUnitVectors(UP, dir.normalize());
+      characterRoot.add(mesh);
+    }
+    function addJoint(p, radius = 0.078) {
+      const j = new THREE.Mesh(new THREE.SphereGeometry(radius, 14, 10), inkMat);
+      j.position.copy(p);
+      characterRoot.add(j);
+    }
+    const V = (x, y, z) => new THREE.Vector3(x, y, z);
+    const neckBase = V(0, -1.2, -0.05), hip = V(0, -3.05, -0.05);
+    const shoulderL = V(-0.66, -1.44, -0.05), shoulderR = V(0.66, -1.44, -0.05);
+    const elbowL = V(-0.98, -2.18, -0.02), elbowR = V(0.98, -2.18, -0.02);
+    const handL = V(-0.86, -2.95, 0.05), handR = V(0.86, -2.95, 0.05);
+    const kneeL = V(-0.20, -4.05, -0.03), kneeR = V(0.20, -4.05, -0.03);
+    const footL = V(-0.26, -5.02, 0.10), footR = V(0.26, -5.02, 0.10);
+    addStick(neckBase, shoulderL); addStick(neckBase, shoulderR);
+    addStick(shoulderL, elbowL); addStick(elbowL, handL);
+    addStick(shoulderR, elbowR); addStick(elbowR, handR);
+    addStick(neckBase, hip);
+    addStick(hip, kneeL); addStick(kneeL, footL);
+    addStick(hip, kneeR); addStick(kneeR, footR);
+    [shoulderL, shoulderR, elbowL, elbowR, handL, handR, hip, kneeL, kneeR].forEach((p) => addJoint(p));
+
+    const headPivot = new THREE.Group();
+    headPivot.position.set(0, -0.78, 0);
+    characterRoot.add(headPivot);
+
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 0.88, 0);
+    headPivot.add(headGroup);
+
+    const skullMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(HEAD_RADIUS, 56, 42),
+      new THREE.MeshBasicMaterial({ color: 0xfdf9f4 })
+    );
+    attachSimpleOutline(skullMesh, 0.026);
+    headGroup.add(skullMesh);
+
+    const earMat = new THREE.MeshBasicMaterial({ color: 0xf3e7db });
+    [-1, 1].forEach((side) => {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.145, 18, 14), earMat);
+      ear.scale.set(0.40, 1.02, 0.64);
+      ear.position.set(side * (HEAD_RADIUS - 0.10), -0.05, -0.05);
+      attachSimpleOutline(ear, 0.016);
+      headGroup.add(ear);
+    });
+
+    [-1, 1].forEach((side) => {
+      const eyeGroup = new THREE.Group();
+      const yaw = side * 0.30;
+      const pitch = -0.04;
+      eyeGroup.position.set(
+        Math.sin(yaw) * Math.cos(pitch) * (HEAD_RADIUS + 0.008),
+        Math.sin(pitch) * (HEAD_RADIUS + 0.008),
+        Math.cos(yaw) * Math.cos(pitch) * (HEAD_RADIUS + 0.008)
+      );
+      eyeGroup.rotation.y = yaw;
+      eyeGroup.rotation.x = -pitch;
+
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.066, 18, 14), inkMat);
+      eye.scale.set(1.0, 1.15, 0.25);
+      eyeGroup.add(eye);
+
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.036, 0.03), inkMat);
+      brow.position.set(-side * 0.015, 0.145, 0.012);
+      brow.rotation.z = -side * 0.22;
+      eyeGroup.add(brow);
+
+      headGroup.add(eyeGroup);
+    });
+
+    const mouthPts = [
+      new THREE.Vector3(-0.17, -0.29, HEAD_RADIUS * 0.96),
+      new THREE.Vector3(-0.02, -0.33, HEAD_RADIUS * 0.965),
+      new THREE.Vector3( 0.13, -0.31, HEAD_RADIUS * 0.965),
+      new THREE.Vector3( 0.22, -0.26, HEAD_RADIUS * 0.955)
+    ].map((v) => v.normalize().multiplyScalar(HEAD_RADIUS + 0.01));
+    headGroup.add(
+      new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(mouthPts), 16, 0.017, 8, false),
+        inkMat
+      )
+    );
+
+    // ========================================================================
+    // 18. COLOR SWATCHES & CEL MATERIALS
+    // ========================================================================
+    const COLOR_PRESETS = {
+      golden:   { base: '#F6D21B', shadow: '#D9A400', tie: '#d9383a' },
+      cream:    { base: '#F4DFB6', shadow: '#C8A97E', tie: '#3b82f6' },
+      chestnut: { base: '#7A4428', shadow: '#4E2916', tie: '#f59e0b' },
+      black:    { base: '#282A36', shadow: '#14151C', tie: '#f6d21b' },
+      silver:   { base: '#EEF2F7', shadow: '#B8C2D1', tie: '#6366f1' },
+      pink:     { base: '#F48FB1', shadow: '#C25E82', tie: '#f8fafc' },
+      teal:     { base: '#3EC6C0', shadow: '#1E8C88', tie: '#ff7a59' },
+      red:      { base: '#E0453A', shadow: '#A3261F', tie: '#1c1a1f' }
+    };
+
+    const { hairMat, outlineMat } = createAnimeHairMaterials(
+      COLOR_PRESETS.golden.base,
+      COLOR_PRESETS.golden.shadow,
+      '#1c1a1f'
+    );
+    const tieMat = new THREE.MeshBasicMaterial({ color: COLOR_PRESETS.golden.tie });
+
+    // ========================================================================
+    // 19. HAIRSTYLE LIBRARY, SLIDER DEFINITIONS & REBUILD PIPELINE
+    // ========================================================================
+    const SLIDER_DEFS = {
+      density:      { label: 'Count / Density',    min: 0.50, max: 1.50, step: 0.05 },
+      sweepGravity: { label: 'Sweep / Gravity',    min: 0.40, max: 1.60, step: 0.04 },
+      curl:         { label: 'Curl / Curtain',     min: 0.10, max: 1.75, step: 0.05 },
+      tipFlick:     { label: 'Tip Flick',          min: 0.00, max: 1.20, step: 0.04 },
+      bangLength:   { label: 'Bangs Length',       min: 0.35, max: 1.25, step: 0.03 },
+      bangHug:      { label: 'Bangs Forehead Hug', min: 0.25, max: 1.00, step: 0.03 },
+      outlineThick: { label: 'Outline Thickness',  min: 0.00, max: 0.045, step: 0.001, shaderOnly: true },
+      tailLength:   { label: 'Tail Length',        min: 0.60, max: 1.50, step: 0.02 },
+      tailVolume:   { label: 'Tail Volume',        min: 0.40, max: 1.80, step: 0.05 },
+      tailDroop:    { label: 'Tail Droop',         min: 0.40, max: 1.60, step: 0.04 },
+      clumpCount:   { label: 'Tail Clumps',        min: 3,    max: 12,   step: 1 },
+      hairLength:   { label: 'Hair Length',        min: 0.60, max: 1.60, step: 0.02 },
+      flex:         { label: 'Swing (Floppiness)', min: 0.25, max: 2.50, step: 0.05 }
+    };
+
+    const TAIL_SLIDERS = ['density', 'tailLength', 'tailVolume', 'tailDroop', 'clumpCount', 'flex', 'bangLength', 'bangHug', 'outlineThick'];
+
+    const STYLES = {
+      bob: {
+        name: 'S-Curve Bob', title: 'Asymmetrical S-Curve Bob',
+        subtitle: 'Off-Center Part + Outward-Wound Bell Shell + S-Curve Curtains',
+        view: [0.62, 0.08], dist: 7.4, ty: -0.3, bangs: 'swept', mob: ['skirt', 0, 1.85],
+        sliders: ['sweepGravity', 'curl', 'bangLength', 'bangHug', 'outlineThick']
+      },
+      spiky: {
+        name: 'Spiky Anime', title: 'Spiky Anime',
+        subtitle: 'Golden-Angle Flow-Field Blades + Forehead-Hugging Fringe',
+        view: [0.62, 0.08], dist: 7.8, ty: -0.2, bangs: 'swept', mob: ['radial', 1.04, 0.75],
+        sliders: ['density', 'sweepGravity', 'curl', 'tipFlick', 'bangLength', 'bangHug', 'outlineThick']
+      },
+      messy: {
+        name: 'Messy Tousled', title: 'Messy Tousled',
+        subtitle: 'Multi-Directional Curly Blades + Layered Choppy Forehead Bangs',
+        view: [0.62, 0.08], dist: 7.4, ty: -0.25, bangs: 'choppy', mob: ['radial', 1.04, 0.75],
+        sliders: ['density', 'sweepGravity', 'curl', 'tipFlick', 'bangLength', 'bangHug', 'outlineThick']
+      },
+      pixie: {
+        name: 'Pixie + Ahoge', title: 'Short Pixie + Ahoge',
+        subtitle: 'Close-Cropped Flow Blades + One Springy Cowlick',
+        view: [0.62, 0.12], dist: 6.8, ty: 0.0, bangs: 'choppy', mob: ['radial', 1.03, 0.45],
+        sliders: ['density', 'curl', 'tipFlick', 'bangLength', 'bangHug', 'flex', 'outlineThick']
+      },
+      hime: {
+        name: 'Hime Long', title: 'Hime Cut (Long)',
+        subtitle: 'Blunt Bangs + Straight Cheek Locks + Draped Solid Back Sheet',
+        view: [0.62, 0.06], dist: 10.8, ty: -0.75, bangs: 'blunt', mob: ['skirt', 0, 2.6],
+        sliders: ['hairLength', 'sweepGravity', 'bangLength', 'bangHug', 'flex', 'outlineThick']
+      },
+      ponytail: {
+        name: 'High Ponytail', title: 'High Ponytail',
+        subtitle: 'Gathered Skull Clumps + Solid Teardrop Tail (Core + Wrapped Clumps)',
+        view: [2.35, 0.10], dist: 8, ty: -0.35, bangs: 'swept', mob: ['radial', 1.08, 0.5],
+        sliders: TAIL_SLIDERS
+      },
+      sidepony: {
+        name: 'Side Pony', title: 'Side Ponytail',
+        subtitle: 'Hair Swept to One Side + Solid Hanging Tail',
+        view: [0.9, 0.08], dist: 7.4, ty: -0.3, bangs: 'curtain', mob: ['radial', 1.08, 0.5],
+        sliders: TAIL_SLIDERS
+      },
+      twintails: {
+        name: 'Twin-Tails', title: 'Twin-Tails',
+        subtitle: 'Parted Fringe + Two Independent Solid Tails with Scrunchies & Bows',
+        view: [2.5, 0.08], dist: 8, ty: -0.3, bangs: 'curtain', mob: ['radial', 1.08, 0.5],
+        sliders: [...TAIL_SLIDERS.slice(0, 5), 'curl', ...TAIL_SLIDERS.slice(5)]
+      },
+      drills: {
+        name: 'Drill Ringlets', title: 'Drill Ringlets',
+        subtitle: 'Spiral Ribbon Wound on a Solid Cone (Ojou-Sama Twintails)',
+        view: [2.3, 0.06], dist: 8.4, ty: -0.4, bangs: 'blunt', mob: ['radial', 1.08, 0.5],
+        sliders: ['density', 'tailLength', 'tailVolume', 'flex', 'bangLength', 'bangHug', 'outlineThick']
+      },
+      braid: {
+        name: 'Braid', title: 'Braid',
+        subtitle: 'Nape Gather + Alternating Tilted Plaits + End Tie',
+        view: [2.6, 0.05], dist: 9, ty: -0.6, bangs: 'blunt', mob: ['radial', 1.08, 0.6],
+        sliders: ['density', 'hairLength', 'tailVolume', 'flex', 'bangLength', 'bangHug', 'outlineThick']
+      },
+      bun: {
+        name: 'Messy Bun', title: 'Messy Bun',
+        subtitle: 'Topknot Sphere Cluster + Loose Wisps + Fringe',
+        view: [2.3, 0.12], dist: 7.2, ty: -0.1, bangs: 'wispy', mob: ['radial', 1.06, 0.32],
+        sliders: ['density', 'tailVolume', 'curl', 'flex', 'bangLength', 'bangHug', 'outlineThick']
+      }
+    };
+    const STYLE_ORDER = ['bob', 'spiky', 'messy', 'pixie', 'hime', 'ponytail', 'sidepony', 'twintails', 'drills', 'braid', 'bun'];
+
+    const DEFAULT_PARAMS = {
+      seed: 11,
+      density: 1.0,
+      bangs: 'swept',
+      sweepGravity: 1.0,
+      curl: 0.90,
+      tipFlick: 0.50,
+      bangLength: 0.80,
+      bangHug: 0.74,
+      outlineThick: 0.022,
+      tailLength: 1.0,
+      tailVolume: 1.0,
+      tailDroop: 1.0,
+      clumpCount: 6,
+      hairLength: 1.0,
+      flex: 1.0
+    };
+
+    let activeStyle = 'bob';
+    let params = { ...DEFAULT_PARAMS };
+
+    let hairMesh = null;
+    let outlineMesh = null;
+    let tieMeshes = [];
+    let hairCage = null;
+
+    // Legacy hand-tuned spines for the blade/bob families
+    function legacySpines(style, R) {
+      const P = (list, stiff) => ({ pts: list.map((p) => new THREE.Vector3(p[0] * R, p[1] * R, p[2] * R)), stiff });
+      if (style === 'bob') {
+        return [
+          P([[-0.15, 1.02, 0.05], [0.00, 1.12, -0.35], [0.00, 0.90, -0.85]], [0.95, 0.55, 0.25]),
+          P([[0, 0.55, -0.95], [0, -0.15, -1.08], [0, -0.82, -0.98]], [0.85, 0.35, 0.14]),
+          P([[0.45, 0.75, 0.72], [0.88, 0.10, 0.62], [0.98, -0.72, 0.42]], [0.82, 0.28, 0.10]),
+          P([[-0.55, 0.65, 0.55], [-0.88, 0.00, 0.42], [-0.76, -0.68, 0.45]], [0.85, 0.32, 0.12]),
+          P([[0, 0.20, -0.70], [0, -0.45, -0.55], [0, -0.90, -0.25]], [0.85, 0.35, 0.14])
+        ];
+      }
+      if (style === 'spiky' || style === 'messy' || style === 'pixie') {
+        return [
+          P([[0, 1.02, 0.10], [0, 1.48, -0.35], [0, 1.72, -0.82]], [0.94, 0.42, 0.16]),
+          P([[0, 0.35, -1.00], [0, -0.25, -1.35], [0, -0.95, -1.45]], [0.90, 0.36, 0.14]),
+          P([[0, 0.92, 0.65], [0, 0.50, 0.98], [0, 0.12, 1.05]], [0.92, 0.44, 0.18]),
+          P([[-0.75, 0.45, 0.10], [-1.35, 0.15, -0.35], [-1.62, -0.32, -0.65]], [0.88, 0.32, 0.13]),
+          P([[0.75, 0.45, 0.10], [1.35, 0.15, -0.35], [1.62, -0.32, -0.65]], [0.88, 0.32, 0.13])
+        ];
+      }
+      // Generic crown + fringe + nape for every tied / long style
+      return [
+        P([[0, 1.02, 0.10], [0, 1.04, -0.45]], [0.96, 0.76]),
+        P([[0, 0.94, 0.55], [0, 0.58, 0.94]], [0.95, 0.48]),
+        P([[0, 0.10, -0.98], [0, -0.55, -0.88]], [0.94, 0.55])
+      ];
+    }
+
+    function buildActiveStyle() {
+      const R = HEAD_RADIUS;
+      const P = params;
+      const fringe = { bangLength: P.bangLength, bangHug: P.bangHug };
+
+      switch (activeStyle) {
+        case 'bob':
+          return {
+            geo: buildAsymmetricalSCurveBob(R, {
+              partX: -0.22 * R,
+              bellFlare: P.sweepGravity,
+              curtainSweep: 0.55 + P.curl * 0.5,
+              bangLength: 0.5 + P.bangLength * 0.62
+            })
+          };
+        case 'spiky':
+          return {
+            geo: buildSpikyAnimeHair(R, {
+              seed: P.seed,
+              count: Math.round(120 * P.density),
+              sweepAmount: 0.90 * P.sweepGravity,
+              gravityAmount: 0.35 * P.sweepGravity,
+              curl: P.curl,
+              tipFlick: P.tipFlick,
+              ...fringe
+            })
+          };
+        case 'messy':
+          return {
+            geo: buildMessyTousledHair(R, {
+              seed: P.seed,
+              count: Math.round(135 * P.density),
+              sweepAmount: 0.45 * P.sweepGravity,
+              gravityAmount: 0.65 * P.sweepGravity,
+              curl: P.curl * 1.35,
+              tipFlick: P.tipFlick,
+              ...fringe
+            })
+          };
+        case 'pixie': {
+          const base = buildSpikyAnimeHair(R, {
+            seed: P.seed,
+            count: Math.round(150 * P.density),
+            sweepAmount: 0.5,
+            gravityAmount: 0.5,
+            lenTop: [0.26, 0.40],
+            lenLow: [0.32, 0.52],
+            halfWidth: 0.135,
+            liftTop: 0.42,
+            liftLow: 0.14,
+            curl: 0.35 + P.curl * 0.4,
+            swirlBias: 0.3,
+            tipFlick: P.tipFlick * 0.6,
+            fringe: true,
+            fringeCount: 9,
+            bangLength: P.bangLength * 0.8,
+            bangHug: P.bangHug
+          });
+          const ah = buildAhoge(R);
+          return { geo: mergeGeometries([base, ah.geo], false), spines: ah.spines };
+        }
+        case 'hime': {
+          const res = buildHimeLong(R, { ...fringe, length: 1.9 * P.hairLength, flare: P.sweepGravity });
+          return { geo: res.hair, ties: res.ties, spines: res.spines };
+        }
+        case 'ponytail': {
+          const res = buildPonytail(R, {
+            seed: P.seed, length: 2.6 * P.tailLength, thick: 0.30 * P.tailVolume, droop: 3.6 * P.tailDroop,
+            clumps: P.clumpCount, gather: Math.max(10, Math.round(18 * P.density)),
+            curl: P.curl, tipFlick: P.tipFlick, ...fringe
+          });
+          return { geo: res.hair, ties: res.ties, spines: res.spines };
+        }
+        case 'sidepony': {
+          const res = buildSidePony(R, {
+            seed: P.seed, length: 2.1 * P.tailLength, thick: 0.27 * P.tailVolume, droop: 2.8 * P.tailDroop,
+            clumps: P.clumpCount, gather: Math.max(8, Math.round(14 * P.density)),
+            curl: P.curl, tipFlick: P.tipFlick, ...fringe
+          });
+          return { geo: res.hair, ties: res.ties, spines: res.spines };
+        }
+        case 'twintails': {
+          const res = buildTwinTails(R, {
+            seed: P.seed, length: 2.5 * P.tailLength, thick: 0.22 * P.tailVolume, droop: 3.8 * P.tailDroop,
+            sway: 0.6 * P.curl, clumps: P.clumpCount, gather: Math.max(8, Math.round(13 * P.density)),
+            curl: P.curl, tipFlick: P.tipFlick, ...fringe
+          });
+          return { geo: res.hair, ties: res.ties, spines: res.spines };
+        }
+        case 'drills': {
+          const res = buildDrillTails(R, {
+            seed: P.seed, length: 2.0 * P.tailLength, thick: 0.25 * P.tailVolume, ...fringe
+          });
+          return { geo: res.hair, ties: res.ties, spines: res.spines };
+        }
+        case 'braid': {
+          const res = buildBraid(R, {
+            seed: P.seed, length: 2.0 * P.hairLength, thick: P.tailVolume, ...fringe
+          });
+          return { geo: res.hair, ties: res.ties, spines: res.spines };
+        }
+        case 'bun': {
+          const res = buildMessyBun(R, {
+            seed: P.seed, size: P.tailVolume, wisps: Math.round(8 * P.density),
+            curl: P.curl, ...fringe
+          });
+          return { geo: res.hair, ties: res.ties, spines: res.spines };
+        }
+        default:
+          return { geo: buildAsymmetricalSCurveBob(R, {}) };
+      }
+    }
+
+    function rebuildHair() {
+      if (hairMesh) {
+        headGroup.remove(hairMesh);
+        headGroup.remove(outlineMesh);
+        hairMesh.geometry.dispose();
+        hairMesh = null;
+        outlineMesh = null;
+      }
+      for (const tm of tieMeshes) {
+        headGroup.remove(tm);
+        tm.geometry.dispose();
+      }
+      tieMeshes = [];
+
+      outlineMat.uniforms.uThickness.value = params.outlineThick;
+
+      const res = buildActiveStyle();
+      const geo = res.geo;
+      if (!geo) return;
+
+      for (const tGeo of res.ties || []) {
+        const tm = new THREE.Mesh(tGeo, tieMat);
+        attachSimpleOutline(tm, 0.016);
+        headGroup.add(tm);
+        tieMeshes.push(tm);
+      }
+
+      hairMesh = new THREE.Mesh(geo, hairMat);
+      outlineMesh = new THREE.Mesh(geo, outlineMat);
+      outlineMesh.renderOrder = -1;
+      headGroup.add(hairMesh, outlineMesh);
+
+      headGroup.updateMatrixWorld(true);
+      const spineDefs = [...legacySpines(activeStyle, HEAD_RADIUS), ...(res.spines || [])];
+      hairCage = new HairVerletCage(geo, HEAD_RADIUS, spineDefs, STYLES[activeStyle].mob, params.flex);
+      hairCage.resetToRest(headGroup.matrixWorld);
+    }
+
+    function renderInspectorUI() {
+      const body = document.getElementById('drawer-sliders-body');
+      body.innerHTML = '';
+
+      const groupBox = document.createElement('div');
+      groupBox.className = 'rounded-xl bg-slate-950/60 border border-slate-800/90 p-2.5 space-y-2.5';
+
+      // Bangs cut library
+      const bangBox = document.createElement('div');
+      bangBox.className = 'rounded-xl bg-slate-950/60 border border-slate-800/90 p-2.5 space-y-2';
+      const bangHead = document.createElement('div');
+      bangHead.className = 'text-[10px] font-extrabold uppercase tracking-wider text-amber-300';
+      bangHead.textContent = activeStyle === 'bob' ? 'Bangs Cut (built-in for bob)' : 'Bangs Cut';
+      bangBox.appendChild(bangHead);
+
+      if (activeStyle === 'bob') {
+        const note = document.createElement('div');
+        note.className = 'text-[10.5px] text-slate-400 leading-snug';
+        note.textContent = 'The S-curve bob uses its own sculpted curtains — pick another style to try the bang library.';
+        bangBox.appendChild(note);
+      } else {
+        const grid = document.createElement('div');
+        grid.className = 'grid grid-cols-2 gap-1.5';
+        BANGS_ORDER.forEach((key) => {
+          const b = document.createElement('button');
+          b.className = 'bang-btn' + (params.bangs === key ? ' on' : '');
+          b.textContent = BANGS_PRESETS[key].label;
+          b.addEventListener('click', () => {
+            params.bangs = key;
+            hairBangsPreset = key;
+            renderInspectorUI();
+            rebuildHair();
+          });
+          grid.appendChild(b);
+        });
+        bangBox.appendChild(grid);
+      }
+      body.appendChild(bangBox);
+
+      STYLES[activeStyle].sliders.forEach((key) => {
+        const item = SLIDER_DEFS[key];
+        const row = document.createElement('div');
+        row.className = 'space-y-1';
+
+        const top = document.createElement('div');
+        top.className = 'flex items-center justify-between text-[11px]';
+
+        const lbl = document.createElement('label');
+        lbl.className = 'text-slate-300 font-medium';
+        lbl.textContent = item.label;
+
+        const valBadge = document.createElement('span');
+        valBadge.className = 'font-mono text-[11px] font-bold text-amber-300 bg-slate-900 px-1.5 py-0.5 rounded border border-slate-800';
+        const fmt = (v) => item.step < 0.005 ? Number(v).toFixed(3) : item.step < 0.05 ? Number(v).toFixed(2) : Number(v).toFixed(1);
+        valBadge.textContent = fmt(params[key]);
+
+        top.appendChild(lbl);
+        top.appendChild(valBadge);
+
+        const input = document.createElement('input');
+        input.type = 'range';
+        input.className = 'sculpt-slider';
+        input.min = item.min;
+        input.max = item.max;
+        input.step = item.step;
+        input.value = params[key];
+
+        input.addEventListener('input', () => {
+          const v = parseFloat(input.value);
+          params[key] = v;
+          valBadge.textContent = fmt(v);
+
+          if (item.shaderOnly) {
+            outlineMat.uniforms.uThickness.value = v;
+          } else {
+            scheduleRebuild();
+          }
+        });
+
+        row.appendChild(top);
+        row.appendChild(input);
+        groupBox.appendChild(row);
+      });
+
+      const seedRow = document.createElement('div');
+      seedRow.className = 'pt-1.5 border-t border-slate-800/80 flex items-center justify-between';
+
+      const seedText = document.createElement('span');
+      seedText.className = 'text-[11px] text-slate-400 font-medium';
+      seedText.innerHTML = `Flow Seed: <strong id="seed-val-label" class="text-amber-300 font-mono">${params.seed}</strong>`;
+
+      const seedBtn = document.createElement('button');
+      seedBtn.className = 'px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-[11px] shadow transition';
+      seedBtn.textContent = '🎲 Randomize Seed';
+      seedBtn.addEventListener('click', () => {
+        params.seed = Math.floor(Math.random() * 999) + 1;
+        document.getElementById('seed-val-label').textContent = params.seed;
+        rebuildHair();
+      });
+
+      seedRow.appendChild(seedText);
+      seedRow.appendChild(seedBtn);
+      groupBox.appendChild(seedRow);
+
+      body.appendChild(groupBox);
+    }
+
+    let rebuildQueued = false;
+    function scheduleRebuild() {
+      if (rebuildQueued) return;
+      rebuildQueued = true;
+      requestAnimationFrame(() => {
+        rebuildQueued = false;
+        rebuildHair();
+      });
+    }
+
+    const STYLE_BTN_ON = 'style-btn on';
+    const STYLE_BTN_OFF = 'style-btn';
+    const TOGGLE_ON = 'px-2.5 py-1 rounded-xl text-slate-950 font-bold text-xs shadow transition shrink-0 ';
+    const TOGGLE_OFF = 'px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs border border-slate-700 transition shrink-0';
+
+    function setActiveStyle(styleKey, fly = true) {
+      activeStyle = styleKey;
+      const meta = STYLES[styleKey];
+      params.bangs = meta.bangs || 'swept';
+      hairBangsPreset = params.bangs;
+      document.getElementById('preset-title').textContent = meta.title;
+      document.getElementById('preset-subtitle').textContent = meta.subtitle;
+
+      document.querySelectorAll('.style-btn').forEach((btn) => {
+        btn.className = btn.dataset.style === styleKey ? STYLE_BTN_ON : STYLE_BTN_OFF;
+      });
+
+      renderInspectorUI();
+      rebuildHair();
+      if (fly) flyTo(meta.view[0], meta.view[1], meta.dist, meta.ty);
+    }
+
+    // Build the hairstyle button strip
+    const styleRow = document.getElementById('style-row');
+    STYLE_ORDER.forEach((key) => {
+      const btn = document.createElement('button');
+      btn.className = 'style-btn';
+      btn.dataset.style = key;
+      btn.textContent = STYLES[key].name;
+      btn.addEventListener('click', () => setActiveStyle(key));
+      styleRow.appendChild(btn);
+    });
+
+    document.getElementById('btn-reset-params').addEventListener('click', () => {
+      params = { ...DEFAULT_PARAMS };
+      params.bangs = STYLES[activeStyle].bangs || 'swept';
+      hairBangsPreset = params.bangs;
+      renderInspectorUI();
+      rebuildHair();
+    });
+
+    // Toggle Right-Hand Drawer
+    const sculptDrawer = document.getElementById('sculpt-drawer');
+    const panelToggleLabel = document.getElementById('panel-toggle-label');
+    let drawerOpen = true;
+    document.getElementById('btn-toggle-panel').addEventListener('click', () => {
+      drawerOpen = !drawerOpen;
+      if (drawerOpen) {
+        sculptDrawer.classList.remove('translate-x-[115%]', 'opacity-0', 'pointer-events-none');
+        panelToggleLabel.textContent = 'Hide Inspector';
+      } else {
+        sculptDrawer.classList.add('translate-x-[115%]', 'opacity-0', 'pointer-events-none');
+        panelToggleLabel.textContent = 'Show Inspector';
+      }
+    });
+
+    // Hair Color Swatches
+    const COLOR_BTN_OFF = 'color-btn px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 flex items-center gap-1.5 shrink-0 transition';
+    const COLOR_BTN_ON = 'color-btn px-2.5 py-1 rounded-xl text-[11px] font-bold bg-white text-slate-950 shadow flex items-center gap-1.5 shrink-0 transition';
+    document.querySelectorAll('.color-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pal = COLOR_PRESETS[btn.dataset.color];
+        hairMat.uniforms.uBaseColor.value.set(pal.base);
+        hairMat.uniforms.uShadowColor.value.set(pal.shadow);
+        tieMat.color.set(pal.tie);
+        document.querySelectorAll('.color-btn').forEach((b) => { b.className = COLOR_BTN_OFF; });
+        btn.className = COLOR_BTN_ON;
+      });
+    });
+
+    // ========================================================================
+    // 20. PHYSICS CONTROLS, CAMERA VIEWS, TURNTABLE & KEYBOARD
+    // ========================================================================
+    let whipTimer = 0;
+    let hopTimer = 0;
+    let windOn = false;
+    let physicsEnabled = true;
+    let slowMo = false;
+    let turntableOn = false;
+    let camGoal = null;
+
+    document.getElementById('btn-whip').addEventListener('click', () => { whipTimer = 0.78; });
+    document.getElementById('btn-hop').addEventListener('click', () => { hopTimer = 0.65; });
+
+    const btnWind = document.getElementById('btn-wind');
+    btnWind.addEventListener('click', () => {
+      windOn = !windOn;
+      btnWind.textContent = windOn ? 'Wind: On' : 'Wind: Off';
+      btnWind.className = windOn ? TOGGLE_ON + 'bg-teal-400' : TOGGLE_OFF;
+    });
+
+    const btnSlow = document.getElementById('btn-slowmo');
+    btnSlow.addEventListener('click', () => {
+      slowMo = !slowMo;
+      btnSlow.textContent = slowMo ? 'Slow-Mo: On' : 'Slow-Mo: Off';
+      btnSlow.className = slowMo ? TOGGLE_ON + 'bg-violet-400' : TOGGLE_OFF;
+    });
+
+    const btnPhysicsToggle = document.getElementById('btn-physics-toggle');
+    btnPhysicsToggle.addEventListener('click', () => {
+      physicsEnabled = !physicsEnabled;
+      btnPhysicsToggle.textContent = physicsEnabled ? 'Physics: On' : 'Physics: Off';
+      btnPhysicsToggle.className = physicsEnabled ? TOGGLE_ON + 'bg-sky-400' : TOGGLE_OFF;
+      if (!physicsEnabled && hairCage) {
+        headGroup.updateMatrixWorld(true);
+        hairCage.resetToRest(headGroup.matrixWorld);
+      }
+    });
+
+    const btnTurntable = document.getElementById('btn-turntable');
+    function setTurntable(on) {
+      turntableOn = on;
+      btnTurntable.className = turntableOn
+        ? 'px-2 py-1 rounded-lg text-[11px] font-bold bg-amber-400 text-slate-950 shadow transition shrink-0'
+        : 'px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 border border-slate-700 transition shrink-0';
+    }
+    btnTurntable.addEventListener('click', () => setTurntable(!turntableOn));
+
+    function camState() {
+      const off = new THREE.Vector3().subVectors(camera.position, controls.target);
+      const radius = Math.max(1e-3, off.length());
+      return {
+        radius,
+        phi: Math.acos(THREE.MathUtils.clamp(off.y / radius, -1, 1)),
+        yaw: Math.atan2(off.x, off.z)
+      };
+    }
+
+    function applyCam(st, target) {
+      controls.target.copy(target);
+      camera.position.set(
+        target.x + Math.sin(st.yaw) * Math.sin(st.phi) * st.radius,
+        target.y + Math.cos(st.phi) * st.radius,
+        target.z + Math.cos(st.yaw) * Math.sin(st.phi) * st.radius
+      );
+      camera.lookAt(target);
+    }
+
+    // Flies the camera along an orbit arc (a straight line would cut through the head)
+    function flyTo(yaw, pitch, dist, targetY, immediate = false) {
+      const aspect = window.innerWidth / window.innerHeight;
+      const d = dist * (aspect < 1.25 ? 1.3 : aspect < 1.6 ? 1.12 : 1.0);
+      const goal = { radius: d, phi: Math.PI / 2 - pitch, yaw };
+      const target = new THREE.Vector3(0, targetY, -0.30);
+      if (immediate) {
+        applyCam(goal, target);
+        camGoal = null;
+        return;
+      }
+      const from = camState();
+      let dyaw = goal.yaw - from.yaw;
+      dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
+      camGoal = { from, goal, dyaw, targetFrom: controls.target.clone(), target, t: 0 };
+    }
+
+    document.querySelectorAll('.angle-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        flyTo(parseFloat(btn.dataset.yaw), parseFloat(btn.dataset.pitch), camera.position.distanceTo(controls.target), controls.target.y);
+        document.querySelectorAll('.angle-btn').forEach((b) => {
+          b.className = 'angle-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 transition shrink-0';
+        });
+        btn.className = 'angle-btn px-2 py-1 rounded-lg text-[11px] font-bold bg-amber-400 text-slate-950 shadow transition shrink-0';
+      });
+    });
+
+    controls.addEventListener('start', () => {
+      camGoal = null;
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space') { e.preventDefault(); whipTimer = 0.78; }
+      else if (e.code === 'KeyH') { hopTimer = 0.65; }
+      else if (e.code === 'KeyT') { setTurntable(!turntableOn); }
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Boot UI & default style
+    window.__hair = { camera, controls, scene, THREE, setActiveStyle, flyTo, get cage() { return hairCage; } };
+    setActiveStyle('bob', false);
+    flyTo(STYLES.bob.view[0], STYLES.bob.view[1], STYLES.bob.dist, STYLES.bob.ty, true);
+
+    // ========================================================================
+    // 21. ANIMATION LOOP
+    // ========================================================================
+    let prevTime = performance.now();
+    const gravityVec = new THREE.Vector3(0, -8.5, 0);
+    const windVec = new THREE.Vector3();
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+
+      const realDt = Math.min((now - prevTime) * 0.001, 0.05);
+      prevTime = now;
+      const dt = realDt * (slowMo ? 0.25 : 1);
+      const t = now * 0.001;
+
+      let whipYaw = 0;
+      let whipRoll = 0;
+      if (whipTimer > 0) {
+        whipTimer = Math.max(0, whipTimer - dt);
+        const p = 1.0 - whipTimer / 0.78;
+        const env = Math.sin(p * Math.PI);
+        whipYaw = Math.sin(p * Math.PI * 3.0) * 0.92 * env;
+        whipRoll = Math.sin(p * Math.PI * 3.0) * 0.22 * env;
+      }
+
+      let hopY = 0;
+      let hopPitch = 0;
+      if (hopTimer > 0) {
+        hopTimer = Math.max(0, hopTimer - dt);
+        const p = 1.0 - hopTimer / 0.65;
+        hopY = Math.sin(p * Math.PI) * 0.65;
+        hopPitch = -Math.sin(p * Math.PI * 2.0) * 0.24;
+      }
+
+      characterRoot.position.y = hopY + Math.sin(t * 2.2) * 0.025;
+      shadowDisc.scale.setScalar(1.0 - hopY * 0.32);
+
+      headPivot.rotation.y = THREE.MathUtils.lerp(headPivot.rotation.y, whipYaw + Math.sin(t * 1.1) * 0.04, 0.22);
+      headPivot.rotation.x = THREE.MathUtils.lerp(headPivot.rotation.x, hopPitch + Math.sin(t * 2.2) * 0.028, 0.22);
+      headPivot.rotation.z = THREE.MathUtils.lerp(headPivot.rotation.z, whipRoll + Math.cos(t * 1.4) * 0.022, 0.22);
+
+      if (camGoal) {
+        const g = camGoal;
+        g.t = Math.min(1, g.t + realDt * 3.2);
+        const k = 1 - Math.pow(1 - g.t, 2.2);
+        applyCam(
+          {
+            radius: THREE.MathUtils.lerp(g.from.radius, g.goal.radius, k),
+            phi: THREE.MathUtils.lerp(g.from.phi, g.goal.phi, k),
+            yaw: g.from.yaw + g.dyaw * k
+          },
+          g.targetFrom.clone().lerp(g.target, k)
+        );
+        if (g.t >= 1) camGoal = null;
+      }
+      controls.autoRotate = turntableOn && !camGoal;
+      controls.update();
+
+      scene.updateMatrixWorld(true);
+
+      if (physicsEnabled && hairCage) {
+        if (windOn) {
+          windVec.set(
+            2.4 + Math.sin(t * 2.7) * 1.3,
+            Math.sin(t * 3.2) * 0.45,
+            -0.8 + Math.cos(t * 2.1) * 0.65
+          );
+        } else {
+          windVec.set(Math.sin(t * 1.6) * 0.12, 0, Math.cos(t * 1.3) * 0.10);
+        }
+
+        const invHeadMat = headGroup.matrixWorld.clone().invert();
+        hairCage.update(dt, headGroup.matrixWorld, invHeadMat, gravityVec, windVec);
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.onload = function () {
+      prevTime = performance.now();
+      animate(performance.now());
+    };
+  </script>
+</body>
+</html>
